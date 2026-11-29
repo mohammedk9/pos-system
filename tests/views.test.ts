@@ -1,0 +1,106 @@
+import { describe, expect, it, vi, beforeAll } from 'vitest';
+
+// تخزين بديل
+const mem = new Map<string, string>();
+vi.mock('@capacitor/preferences', () => ({
+  Preferences: {
+    get: async ({ key }: { key: string }) => ({ value: mem.get(key) ?? null }),
+    set: async ({ key, value }: { key: string; value: string }) => void mem.set(key, value),
+    keys: async () => ({ keys: [...mem.keys()] }),
+  },
+}));
+
+//打个桩: canvas غير مدعوم في jsdom
+beforeAll(() => {
+  const ctxStub = {
+    fillRect() {},
+    drawImage() {},
+    fillText() {},
+    measureText: () => ({ width: 10 }),
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    canvas: { width: 576, height: 100 },
+  };
+  HTMLCanvasElement.prototype.getContext = (() => ctxStub) as never;
+  document.fonts = { ready: Promise.resolve(), load: async () => [] } as never;
+});
+
+describe('views render (smoke)', () => {
+  it('renders every tab without throwing', async () => {
+    const { state } = await import('../src/state');
+    const { render } = await import('../src/render');
+    const { loadProducts } = await import('../src/products');
+
+    document.body.innerHTML = '<div id="install-bar"></div><nav id="tabs"></nav><main id="app"></main><div id="toast"></div>';
+    // لا بيانات تجريبية في المتجر — نضيف صنفاً صريحاً للاختبار
+    state.products = [
+      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: 'قهوة', barcode: '', active: true },
+    ];
+    state.day = '2026-11-29';
+    state.invoices = [
+      {
+        no: 'INV-000001',
+        uuid: '11111111-1111-4111-8111-111111111111',
+        ts: new Date().toISOString(),
+        lines: [{ id: 1, nameAr: 'لاتيه', nameEn: 'Latte', qty: 2, price: 1600, cost: 600 }],
+        pay: 'cash',
+        total: 3200,
+        net: 3200,
+        vat: 0,
+        cost: 1200,
+        mode: 'none',
+      },
+    ];
+    state.expenses = [];
+    state.cart = new Map([[1, 2]]);
+
+    for (const tab of ['sell', 'products', 'acct', 'ai', 'settings'] as const) {
+      state.tab = tab;
+      expect(() => render(state)).not.toThrow();
+      expect(document.getElementById('app')!.innerHTML.length).toBeGreaterThan(50);
+      expect(document.querySelectorAll('#tabs button')).toHaveLength(5);
+    }
+  });
+
+  it('shows whether ZATCA sending is on or off in settings', async () => {
+    const { state } = await import('../src/state');
+    const { render } = await import('../src/render');
+    state.settings.lang = 'ar';
+    state.settings.zatca.env = 'off';
+    state.tab = 'settings';
+    render(state);
+    const html = document.getElementById('app')!.innerHTML;
+    expect(html).toContain('الإرسال إلى الهيئة');
+    expect(html).toContain('متوقف');
+    expect(html).toContain('data-zprobe');
+    expect(html).toContain('data-zqr');
+    state.settings.zatca.env = 'production';
+    render(state);
+    expect(document.getElementById('app')!.innerHTML).toContain('مفعّل');
+    state.settings.zatca.env = 'off';
+  });
+
+  it('switches direction to ltr for English', async () => {
+    const { state } = await import('../src/state');
+    const { render } = await import('../src/render');
+    state.settings.lang = 'en';
+    state.tab = 'sell';
+    render(state);
+    expect(document.documentElement.dir).toBe('ltr');
+    expect(document.documentElement.lang).toBe('en');
+    state.settings.lang = 'ar';
+    render(state);
+    expect(document.documentElement.dir).toBe('rtl');
+  });
+
+  it('search filters products by both names', async () => {
+    const { searchProducts } = await import('../src/products');
+    const list = [
+      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 100, cost: 50, category: '', barcode: '', active: true },
+      { id: 2, nameAr: 'شاي', nameEn: 'Tea', price: 100, cost: 50, category: '', barcode: '123', active: true },
+    ];
+    expect(searchProducts(list, 'latt').map((p) => p.id)).toEqual([1]);
+    expect(searchProducts(list, 'لاتيه').map((p) => p.id)).toEqual([1]);
+    expect(searchProducts(list, '123').map((p) => p.id)).toEqual([2]);
+    expect(searchProducts(list, '')).toHaveLength(2);
+  });
+});

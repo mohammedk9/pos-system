@@ -1,0 +1,485 @@
+import { App } from '@capacitor/app';
+import './styles.css';
+import { buildJob } from './escpos';
+import { sendToPrinter } from './printer';
+import { copyFor, copyLabels, renderReceipt } from './receipt/render';
+import { imageData } from './receipt/canvas';
+import { calc } from './vat';
+import { Expense, Invoice, Line, ZatcaConfig, ZatcaEnv, loadSettings, save, today, uuid, zatcaReady } from './store';
+import QRCode from 'qrcode';
+import { t } from './i18n';
+import { addToCart, decFromCart } from './cart';
+import { loadProducts, persistProducts, removeProduct, upsertProduct } from './products';
+import { loadExpenses, loadInvoices, recentInvoices, yearSales } from './reports';
+import { nextNo, resetCounter } from './counter';
+import { esc, toast, modal, confirm, closeModal } from './ui/kit';
+import { state } from './state';
+import type { Tab } from './state';
+import { applyLang, render as draw } from './render';
+import { productForm } from './views/products';
+import { doExport, doImport, pickLogo, onFileLogo } from './files';
+import { collectReceipt, paintPreview } from './preview';
+import { runAI, saveAI } from './ai-actions';
+import { setupInstall } from './install';
+import { reportInvoice, probeGateway } from './zatca/client';
+import { zatcaQr, zatcaQrPlain } from './zatca/qr';
+
+const val = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value.trim() ?? '';
+const num = (id: string) => Number(val(id)) || 0;
+const toHalalas = (v: string) => Math.round(parseFloat(v.replace(',', '.')) * 100) || 0;
+
+const render = () => draw(state);
+
+/** إعادة تحميل بيانات اليوم (عند تغيّر اليوم أو العودة للتطبيق) */
+async function loadDay(force = false): Promise<void> {
+  const d = today();
+  if (!force && state.day === d) return;
+  state.day = d;
+  [state.invoices, state.expenses] = await Promise.all([loadInvoices(d), loadExpenses(d)]);
+  state.cart = new Map();
+  if (state.period === 'today' || !state.periodInvoices.length) state.periodInvoices = state.invoices;
+}
+
+/** تحميل فواتير الفترة المختارة (أسبوع/شهر) */
+async function loadPeriod(): Promise<void> {
+  if (state.period === 'today') {
+    state.periodInvoices = state.invoices;
+    return;
+  }
+  state.periodInvoices = await recentInvoices(state.period === 'week' ? 7 : 30);
+}
+
+async function checkDay(): Promise<void> {
+  if (state.day === today()) return;
+  await loadDay(true);
+  state.yearSales = await yearSales();
+  render();
+  toast(state.settings.lang === 'en' ? 'New day started — numbering reset' : 'بدأ يوم جديد — تم تصفير الترقيم');
+}
+
+async function init(): Promise<void> {
+  state.settings = await loadSettings();
+  state.products = await loadProducts();
+  applyLang(state.settings.lang);
+  await loadDay(true);
+  state.yearSales = await yearSales();
+  render();
+  setupInstall();
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void checkDay();
+  });
+  App.addListener('resume', () => void checkDay());
+}
+
+/* ============ البيع ============ */
+
+/** الطباعة الحرارية عبر TCP:9100 (المسار الأساسي) */
+async function printInvoice(inv: Invoice): Promise<void> {
+  const cfg = state.settings.receipt;
+  const c = copyFor(cfg, t);
+  const images = [];
+  for (const label of copyLabels(c, cfg.copies)) {
+    images.push(imageData(await renderReceipt(cfg, inv, c, label, state.settings.zatca)));
+  }
+  await sendToPrinter(state.settings.ip, state.settings.port, buildJob(images));
+}
+
+/** عرض الفاتورة رقمياً على الشاشة (خيار إضافي) */
+async function showInvoice(inv: Invoice): Promise<void> {
+  const cfg = state.settings.receipt;
+  const c = copyFor(cfg, t);
+  const canvas = await renderReceipt(cfg, inv, c, c.copyCustomer, state.settings.zatca);
+  modal({
+    title: inv.no,
+    wide: true,
+    body: `<div class="inv-view"><img class="inv-img" alt="${esc(inv.no)}" src="${canvas.toDataURL('image/png')}"></div>
+      <p class="muted">${esc(inv.uuid)}</p>
+      <p class="muted">${esc(t('zatca.status'))}: ${esc(
+        inv.zatca === 'sent'
+          ? t('zatca.sent')
+          : inv.zatca === 'failed'
+            ? t('zatca.failed')
+            : inv.zatca === 'pending'
+              ? t('zatca.pending')
+              : t('zatca.none'),
+      )}</p>
+      ${inv.zatcaMsg ? `<p class="warn">${esc(inv.zatcaMsg.slice(0, 200))}</p>` : ''}`,
+    okLabel: t('common.close'),
+    onOk: () => closeModal(),
+  });
+}
+
+async function checkout(pay: 'cash' | 'card'): Promise<void> {
+  const rows = [...state.cart].map(([id, qty]) => ({ p: state.products.find((x) => x.id === id)!, qty }));
+  if (!rows.length) return toast(t('toast.errInput'), true);
+
+  const lines: Line[] = rows.map(({ p, qty }) => ({
+    id: p.id,
+    nameAr: p.nameAr,
+    nameEn: p.nameEn,
+    qty,
+    price: p.price,
+    cost: p.cost, // تكلفة snapshot
+  }));
+  const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  const cogs = lines.reduce((s, l) => s + l.qty * l.cost, 0);
+  const tax = calc(sum, state.settings.vat);
+
+  const inv: Invoice = {
+    no: await nextNo(state.settings.prefix, state.settings.digits),
+    uuid: uuid(),
+    ts: new Date().toISOString(),
+    lines,
+    pay,
+    total: tax.total,
+    net: tax.net,
+    vat: tax.vat,
+    cost: cogs,
+    mode: state.settings.vat,
+    zatca: 'none',
+  };
+  state.invoices.push(inv);
+  await save(`inv:${state.day}`, state.invoices); // الحفظ قبل الطباعة دائماً
+  state.cart = new Map();
+  render();
+
+  // 1) الطباعة الحرارية عبر 9100 (المسار الأساسي)
+  try {
+    await printInvoice(inv);
+    toast(`${t('toast.printed')} ${inv.no}`);
+  } catch (e) {
+    toast(`${t('toast.printFail')}: ${(e as Error).message}`, true);
+  }
+
+  // 2) إرسال تلقائي للهيئة عند تفعيل الربط
+  if (zatcaReady(state.settings.zatca)) void sendToZatca(inv);
+}
+
+/** إرسال فاتورة للهيئة وتحديث حالتها */
+async function sendToZatca(inv: Invoice): Promise<void> {
+  const target = state.invoices.find((i) => i.uuid === inv.uuid) ?? inv;
+  target.zatca = 'pending';
+  render();
+  try {
+    const r = await reportInvoice(target, state.settings.zatca);
+    // pending = لم تُجرَ محاولة (لا توقيع بعد): ليست فشلاً، ولا نزعج المستخدم برسالة كل مرة
+    target.zatca = r.ok ? 'sent' : r.pending ? 'pending' : 'failed';
+    target.zatcaMsg = r.message;
+    if (r.reference) target.zatcaNo = r.reference;
+    await save(`inv:${state.day}`, state.invoices);
+    if (!r.pending) toast(r.ok ? `${t('zatca.sent')} ${target.no}` : `${t('zatca.failed')}: ${r.message}`, !r.ok);
+  } catch (e) {
+    target.zatca = 'failed';
+    target.zatcaMsg = (e as Error).message;
+    await save(`inv:${state.day}`, state.invoices);
+    toast(`${t('zatca.failed')}: ${(e as Error).message}`, true);
+  } finally {
+    render();
+  }
+}
+
+/* ============ الأصناف ============ */
+function openProduct(id?: number): void {
+  const p = state.products.find((x) => x.id === id);
+  modal({
+    title: p ? t('common.edit') : t('prod.addNew'),
+    body: productForm(p),
+    okLabel: t('common.save'),
+    onOk: async () => {
+      const nameAr = val('f-ar');
+      const nameEn = val('f-en');
+      if (!nameAr && !nameEn) return toast(t('prod.errName'), true);
+      const price = toHalalas(val('f-price'));
+      if (!(price > 0)) return toast(t('prod.errPrice'), true);
+      const next = upsertProduct(state.products, {
+        id: p?.id ?? Date.now(),
+        nameAr: nameAr || nameEn,
+        nameEn,
+        price,
+        cost: toHalalas(val('f-cost')),
+        category: val('f-cat'),
+        barcode: val('f-bar'),
+        active: (document.getElementById('f-active') as HTMLInputElement).checked,
+      });
+      state.products = next;
+      await persistProducts(next);
+      closeModal();
+      toast(t('prod.saved'));
+      render();
+    },
+  });
+}
+
+/* ============ الإعدادات ============ */
+
+async function persistSettings(): Promise<void> {
+  await save('cfg', state.settings);
+}
+
+/** يقرأ حقول الهيئة من النموذج إلى إعدادات (بدون حفظ) */
+function readZatcaForm(): ZatcaConfig {
+  return {
+    env: (val('z-env') as ZatcaEnv) || 'off',
+    sellerName: val('z-name'),
+    vatNumber: val('z-vat'),
+    sellerUuid: val('z-uuid'),
+    otp: val('z-otp'),
+    csid: (document.getElementById('z-csid') as HTMLTextAreaElement)?.value.trim() ?? '',
+    csidSecret: val('z-secret'),
+    privateKey: (document.getElementById('z-key') as HTMLTextAreaElement)?.value.trim() ?? '',
+  };
+}
+
+/** يطبّق الإعدادات المقروءة من النموذج ويحفظها */
+async function commitSettings(next: ZatcaConfig): Promise<void> {
+  const s = state.settings;
+  s.zatca = next;
+  collectReceipt();
+  await persistSettings();
+  render();
+  toast(t('set.saved'));
+}
+
+async function saveSettings(): Promise<void> {
+  const s = state.settings;
+  s.ip = val('ip');
+  s.port = num('port') || 9100;
+  s.vat = (val('vat') as typeof s.vat) || 'none';
+  s.prefix = val('prefix');
+  s.digits = Math.min(12, Math.max(1, num('digits') || 6));
+
+  const next = readZatcaForm();
+  // التبديل إلى الإنتاج بلا شهادة = لا إرسال ممكن؛ ننبّه بدل الحفظ الصامت
+  if (next.env === 'production' && s.zatca.env !== 'production' && !(next.csid.trim() && next.csidSecret?.trim())) {
+    modal({
+      title: t('zatca.env'),
+      body: `<p class="warn">${esc(t('zatca.prodNeedsCert'))}</p>`,
+      okLabel: t('common.save'),
+      onOk: () => void commitSettings(next),
+    });
+    return;
+  }
+  await commitSettings(next);
+}
+
+/** فحص اتصال البوابة بالإعدادات المدخلة في النموذج (بدون حفظ) */
+async function runZatcaProbe(): Promise<void> {
+  const z = readZatcaForm();
+  toast(state.settings.lang === 'en' ? 'Testing connection…' : 'جارٍ فحص الاتصال…');
+  const r = await probeGateway(z);
+  modal({
+    title: t('zatca.probe'),
+    body: `<p class="${r.ok ? '' : 'warn'}">${esc(r.message)}</p>`,
+    okLabel: t('common.close'),
+    onOk: () => closeModal(),
+  });
+}
+
+/** معاينة رمز QR لفاتورة تجريبية — للتحقق قبل الطباعة */
+async function showZatcaQr(): Promise<void> {
+  const z = readZatcaForm();
+  if (!z.vatNumber.trim() || !z.sellerName.trim()) {
+    return toast(state.settings.lang === 'en' ? 'Enter seller name and VAT number first' : 'أدخل اسم المنشأة والرقم الضريبي أولاً', true);
+  }
+  const { formatNo } = await import('./counter');
+  const day = today();
+  const sample: Invoice = {
+    no: formatNo(state.settings.prefix, state.settings.digits, 1, day),
+    uuid: '00000000-0000-4000-8000-000000000000',
+    ts: new Date().toISOString(),
+    lines: [],
+    pay: 'cash',
+    total: 3200,
+    net: 2783,
+    vat: 417,
+    cost: 0,
+    mode: 'incl',
+  };
+  const payload = zatcaQr(sample, z);
+  const img = await QRCode.toDataURL(payload, { width: 220, margin: 1 });
+  modal({
+    title: t('zatca.qrPreview'),
+    body: `<div style="text-align:center"><img alt="QR" src="${img}" style="width:220px;height:220px;image-rendering:pixelated"></div>
+      <p class="muted" style="direction:ltr;text-align:left">${esc(zatcaQrPlain(sample, z))}</p>
+      <p class="muted">${esc(t('zatca.qrHint'))}</p>`,
+    okLabel: t('common.close'),
+    onOk: () => closeModal(),
+  });
+}
+
+/* ============ الأحداث ============ */
+
+document.addEventListener('click', async (ev) => {
+  const el = (ev.target as HTMLElement).closest<HTMLElement>('button');
+  if (!el) return;
+  const d = el.dataset;
+
+  if (d.tab) {
+    state.tab = d.tab as Tab;
+    if (state.tab === 'acct') {
+      state.yearSales = await yearSales();
+      await loadPeriod();
+    }
+    render();
+    return;
+  }
+  if (d.add) {
+    state.cart = addToCart(state.cart, +d.add);
+    render();
+    return;
+  }
+  if (d.dec) {
+    state.cart = decFromCart(state.cart, +d.dec);
+    render();
+    return;
+  }
+  if (d.clear !== undefined) {
+    state.cart = new Map();
+    render();
+    return;
+  }
+  if (d.pay) {
+    await checkout(d.pay as 'cash' | 'card');
+    return;
+  }
+  if (d.reprint) {
+    // نعرّف بالـ uuid لا بالرقم: ترقيم الأيام السابقة كان يعيد INV-000001 فصار الرقم مكرراً
+    const inv = state.invoices.find((i) => i.uuid === d.reprint);
+    if (!inv) return;
+    try {
+      await printInvoice(inv);
+      toast(t('toast.reprintOk'));
+    } catch (e) {
+      toast(`${t('toast.reprintFail')}: ${(e as Error).message}`, true);
+    }
+    return;
+  }
+  if (d.view) {
+    const inv = state.invoices.find((i) => i.uuid === d.view);
+    if (inv) await showInvoice(inv);
+    return;
+  }
+  if (d.newp !== undefined) return openProduct();
+  if (d.edit) return openProduct(+d.edit);
+  if (d.del) {
+    const id = +d.del;
+    const p = state.products.find((x) => x.id === id)!;
+    confirm(`${t('common.delete')} — ${p.nameAr}`, async () => {
+      // حذف ناعم: الاسم يبقى في الفواتير التاريخية
+      state.products = p.active
+        ? state.products.map((x) => (x.id === id ? { ...x, active: false } : x))
+        : removeProduct(state.products, id);
+      await persistProducts(state.products);
+      toast(t('toast.removed'));
+      render();
+    });
+    return;
+  }
+  if (d.cat !== undefined) {
+    state.cat = d.cat;
+    render();
+    return;
+  }
+  if (d.rank) {
+    state.rankKey = d.rank as 'qty' | 'profit';
+    render();
+    return;
+  }
+  if (d.period) {
+    state.period = d.period as 'today' | 'week' | 'month';
+    await loadPeriod();
+    render();
+    return;
+  }
+  if (d.adde !== undefined) {
+    const amount = toHalalas(val('ea'));
+    if (!val('en') || !(amount > 0)) return toast(t('toast.errInput'), true);
+    const e: Expense = { id: Date.now(), ts: new Date().toISOString(), note: val('en'), amount };
+    state.expenses = [...state.expenses, e];
+    await save(`exp:${state.day}`, state.expenses);
+    render();
+    return;
+  }
+  if (d.dele) {
+    state.expenses = state.expenses.filter((e) => e.id !== +d.dele!);
+    await save(`exp:${state.day}`, state.expenses);
+    render();
+    return;
+  }
+  if (d.save !== undefined) return void (await saveSettings());
+  if (d.logopick !== undefined) return pickLogo();
+  if (d.logodel !== undefined) {
+    state.settings.receipt.logo = '';
+    await persistSettings();
+    render();
+    return;
+  }
+  if (d.preview !== undefined) return void (await paintPreview());
+  if (d.export !== undefined) return void (await doExport());
+  if (d.import !== undefined) return void (document.getElementById('file') as HTMLInputElement).click();
+  if (d.resetday !== undefined) {
+    await resetCounter();
+    toast(t('set.resetDone'));
+    return;
+  }
+  if (d.zprobe !== undefined) return void (await runZatcaProbe());
+  if (d.zqr !== undefined) return void (await showZatcaQr());
+  if (d.aiRun !== undefined) return void (await runAI());
+  if (d.aiSave !== undefined) return void (await saveAI());
+});
+
+document.addEventListener('input', (ev) => {
+  const el = ev.target as HTMLInputElement;
+  if (el.id === 'q') {
+    state.query = el.value;
+    const pos = el.selectionStart;
+    render();
+    const again = document.getElementById('q') as HTMLInputElement | null;
+    again?.focus();
+    again?.setSelectionRange(pos ?? 0, pos ?? 0);
+    return;
+  }
+  if (el.id === 'r-scale') {
+    const v = Number(el.value);
+    state.settings.receipt.fontScale = v;
+    const lbl = document.getElementById('fs-v');
+    if (lbl) lbl.textContent = v.toFixed(2);
+    void paintPreview();
+    return;
+  }
+  if (el.id === 'ai-temp') {
+    const lbl = document.getElementById('ai-temp-v');
+    if (lbl) lbl.textContent = Number(el.value).toFixed(2);
+    return;
+  }
+  if (el.id.startsWith('r-')) {
+    collectReceipt();
+    void paintPreview();
+  }
+});
+
+document.addEventListener('change', async (ev) => {
+  const el = ev.target as HTMLInputElement;
+  if (el.id === 'logo' && el.files?.[0]) {
+    await onFileLogo(el.files[0]);
+    render();
+    return;
+  }
+  if (el.id === 'file' && el.files?.[0]) {
+    await doImport(el.files[0]);
+    return;
+  }
+  if (el.id === 'lang') {
+    state.settings.lang = el.value === 'en' ? 'en' : 'ar';
+    await persistSettings();
+    render();
+    return;
+  }
+  if (el.id.startsWith('r-')) {
+    collectReceipt();
+    void paintPreview();
+  }
+});
+
+init();
