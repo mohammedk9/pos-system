@@ -247,3 +247,18 @@ h3 { margin: 0 0 10px; font-size: 1.1rem; }
 /* بطاقات أصناف أوضح وأكبر للمس */
 .item { border: 1px solid var(--line); background: #fff; }
 .item b { color: var(--acc); }
+
+/* مخطط أعمدة قابل للتمرير (ساعات/أيام) */
+.hbwrap { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; align-items: flex-end; }
+.hb { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 40px; }
+.hb-v { font-size: 9px; color: var(--muted); }
+.hb-bar { width: 60%; background: var(--acc); border-radius: 3px 3px 0 0; min-height: 2px; }
+.hb-l { font-size: 9px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
+
+/* شبكة أيام الشهر (صافي كل يوم) */
+.daygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 8px; }
+.daycard { border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; opacity: .5; }
+.daycard.has { opacity: 1; background: var(--soft); }
+.daycard .d { font-size: 11px; color: var(--muted); }
+.daycard b { font-size: 12px; }
+.daycard i { font-style: normal; font-size: 9px; color: var(--muted); }

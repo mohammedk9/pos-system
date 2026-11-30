@@ -139,7 +139,7 @@ export interface ZatcaConfig {
   vatNumber: string;
 }
 
-export type AIProvider = 'off' | 'ollama' | 'openai' | 'openrouter' | 'custom';
+export type AIProvider = 'off' | 'ollama' | 'openai' | 'claude' | 'openrouter' | 'custom';
 
 /** إعدادات ربط تطبيق الانتظار (Supabase) — بيانات على الجهاز فقط */
 export interface IntegrationConfig {
@@ -196,7 +196,7 @@ export const DEFAULT_RECEIPT: ReceiptConfig = {
   logoWidth: 260,
   showLogo: true,
   headerNote: '',
-  footerNote: 'شكراً لزيارتكم',
+  footerNote: '',
   showQR: false,
   qrMode: 'invoice',
   qrUrl: '',

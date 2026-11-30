@@ -6,7 +6,7 @@ export const ar: Record<string, string> = {
   'tab.sell': 'البيع',
   'tab.products': 'الأصناف',
   'tab.acct': 'المحاسبة',
-  'tab.ai': 'الذكاء',
+  'tab.ai': 'الذكاء الاصطناعي',
   'tab.settings': 'الإعدادات',
   'tab.orders': 'الطلبات',
 
@@ -90,6 +90,10 @@ export const ar: Record<string, string> = {
   'acct.nearLimit': 'اقتربت من الحد: راجع هيئة الزكاة بشأن التسجيل.',
   'acct.qtySold': 'كمية',
   'acct.profit': 'ربح',
+  'acct.month': 'الشهر',
+  'acct.daily': 'صافي كل يوم',
+  'acct.noMonth': 'لا توجد بيانات شهرية بعد.',
+  'acct.totalCosts': 'إجمالي التكاليف',
 
   'set.printer': 'الطابعة',
   'set.ip': 'عنوان IP',
@@ -193,11 +197,12 @@ export const ar: Record<string, string> = {
   'help.analytics': 'مخطّطات المبيعات حسب الساعة ويوم الأسبوع تُحسب من فواتير الفترة المختارة.',
   'help.integration': 'اربط الكاشير بتطبيق الانتظار عبر Supabase (حساب أدمن موجود مسبقاً). بيانات الربط تُحفظ على الجهاز فقط ولا تُصدَّر في النسخ الاحتياطية.',
 
-  'ai.title': 'تقرير الذكاء الاصطناعي',
+  'ai.title': 'الذكاء الاصطناعي',
   'ai.enable': 'المزوّد',
   'ai.pOff': 'متوقف',
   'ai.pOllama': 'Ollama (محلي)',
   'ai.pOpenai': 'OpenAI',
+  'ai.pClaude': 'Claude (Anthropic)',
   'ai.pOpenrouter': 'OpenRouter',
   'ai.pCustom': 'مزوّد متوافق (Custom)',
   'ai.endpoint': 'العنوان (Endpoint)',
@@ -249,7 +254,7 @@ export const ar: Record<string, string> = {
   'install.later': 'لاحقاً',
 
   'inv.invoice': 'فاتورة',
-  'inv.receipt': 'إيصال بيع',
+  'inv.receipt': 'فاتورة',
   'inv.copyCustomer': 'نسخة العميل',
   'inv.copyStore': 'نسخة المحل',
   'inv.no': 'رقم الفاتورة',

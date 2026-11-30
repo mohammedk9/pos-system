@@ -13,6 +13,7 @@ export const providerOptions = (cur: AIProvider) =>
       { v: 'off', label: t('ai.pOff') },
       { v: 'ollama', label: t('ai.pOllama') },
       { v: 'openai', label: t('ai.pOpenai') },
+      { v: 'claude', label: t('ai.pClaude') },
       { v: 'openrouter', label: t('ai.pOpenrouter') },
       { v: 'custom', label: t('ai.pCustom') },
     ],

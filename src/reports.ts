@@ -163,3 +163,53 @@ export function periodDelta(cur: Totals, prev: Totals): { sales: number; count: 
     avg: pct(cur.avg, prev.avg),
   };
 }
+
+/* ============ تحليلات شهرية (المحاسبة) ============ */
+
+/** قائمة الأشهر التي بها بيانات (YYYY-MM) — الأحدث أولاً */
+export async function listMonths(): Promise<string[]> {
+  const { keys } = await Preferences.keys();
+  const set = new Set<string>();
+  for (const k of keys) {
+    const m = k.match(/^(?:inv|exp):(\d{4}-\d{2})-\d{2}$/);
+    if (m) set.add(m[1]);
+  }
+  return [...set].sort().reverse();
+}
+
+/** تحميل فواتير ومصروفات شهر كامل */
+export async function loadMonth(month: string): Promise<{ invoices: Invoice[]; expenses: Expense[] }> {
+  const { keys } = await Preferences.keys();
+  const pref = `${month}-`;
+  const invoices: Invoice[] = [];
+  const expenses: Expense[] = [];
+  for (const k of keys) {
+    if (k.startsWith(`inv:${pref}`)) invoices.push(...(await loadInvoices(k.slice(4))));
+    else if (k.startsWith(`exp:${pref}`)) expenses.push(...(await loadExpenses(k.slice(4))));
+  }
+  return { invoices, expenses };
+}
+
+export interface DayNet {
+  day: string; // YYYY-MM-DD
+  dayNum: number;
+  count: number;
+  sales: number;
+  net: number;
+  cogs: number;
+}
+
+/** تفصيل صافي كل يوم (يوم واحد لكل تاريخ فيه فواتير) */
+export function dailyBreakdown(invoices: Invoice[]): DayNet[] {
+  const map = new Map<string, DayNet>();
+  for (const inv of invoices) {
+    const day = dayKey(new Date(inv.ts));
+    const row = map.get(day) ?? { day, dayNum: Number(day.slice(8, 10)), count: 0, sales: 0, net: 0, cogs: 0 };
+    row.count += 1;
+    row.sales += inv.total;
+    row.net += inv.net ?? inv.total;
+    row.cogs += inv.cost ?? 0;
+    map.set(day, row);
+  }
+  return [...map.values()].sort((a, b) => a.dayNum - b.dayNum);
+}

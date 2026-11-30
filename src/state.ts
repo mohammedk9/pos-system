@@ -26,6 +26,10 @@ export interface State {
   orders: import('./integrations/orders').Order[];
   ordersStatus: OrdersStatus;
   ordersError: string;
+  months: string[]; // الأشهر التي بها بيانات YYYY-MM
+  month: string; // الشهر المختار للمحاسبة
+  monthInvoices: Invoice[];
+  monthExpenses: Expense[];
 }
 
 export const state: State = {
@@ -85,4 +89,8 @@ export const state: State = {
   orders: [],
   ordersStatus: 'off',
   ordersError: '',
+  months: [],
+  month: '',
+  monthInvoices: [],
+  monthExpenses: [],
 };

@@ -110,10 +110,12 @@ function stampStr(ts: string | Date): string {
   return `${date} ${p(h)}:${p(d.getMinutes())} ${ampm}`;
 }
 
-/** رقم الطلب = الرقم التسلسلي في نهاية رقم الفاتورة */
+/** رقم الطلب = الرقم التسلسلي في نهاية رقم الفاتورة (بلا أصفار بادئة) */
 function orderNoOf(inv: Invoice): string {
   const m = inv.no.match(/(\d+)\s*$/);
-  return m ? m[1] : inv.no;
+  if (!m) return inv.no;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) ? String(n) : m[1];
 }
 
 /** رمز العملة ومنسّق المبلغ حسب لغة الفاتورة (ر.س | SR) */
@@ -333,7 +335,6 @@ async function renderThermal(
   // ===== عبارات التذييل =====
   gap(pen, 4);
   if (cfg.footerNote) centerBlock(pen, cfg.footerNote, 18);
-  center(pen, vat ? c.notApproved : c.thanks, 18);
   if (vat) center(pen, inv.mode === 'add' ? c.pricesExcl : c.pricesIncl, 16);
 
   return crop(tall, pen.y + 8);
@@ -378,8 +379,6 @@ export async function renderCashierReceipt(cfg: ReceiptConfig, inv: Invoice, c: 
     pair(pen, dl, `- ${amt(inv.discount)}`, 20);
   }
   pair(pen, c.total, amt(inv.total), 28, true);
-  gap(pen, 4);
-  center(pen, c.thanks, 18);
 
   return crop(tall, pen.y + 8);
 }

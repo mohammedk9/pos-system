@@ -16,6 +16,8 @@ export function endpointOf(cfg: AIConfig): string {
   switch (cfg.provider) {
     case 'ollama':
       return `${base}/api/chat`;
+    case 'claude':
+      return `${base}/v1/messages`;
     case 'openai':
       return `${base}/v1/chat/completions`;
     case 'openrouter':
@@ -27,6 +29,11 @@ export function endpointOf(cfg: AIConfig): string {
 
 function headers(cfg: AIConfig): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (cfg.provider === 'claude') {
+    if (cfg.key.trim()) h['x-api-key'] = cfg.key.trim();
+    h['anthropic-version'] = '2023-06-01';
+    return h;
+  }
   if (cfg.key.trim()) h.Authorization = `Bearer ${cfg.key.trim()}`;
   if (cfg.provider === 'openrouter') {
     h['HTTP-Referer'] = location.origin;
@@ -41,6 +48,12 @@ function body(cfg: AIConfig, messages: ChatMessage[], stream: boolean, json = fa
     if (json) payload.format = 'json';
     return JSON.stringify(payload);
   }
+  if (cfg.provider === 'claude') {
+    // Anthropic: النظام منفصل، والرسائل الباقية فقط
+    const system = messages.find((m) => m.role === 'system')?.content ?? '';
+    const rest = messages.filter((m) => m.role !== 'system');
+    return JSON.stringify({ model: cfg.model, max_tokens: 1024, temperature: cfg.temperature, system, messages: rest });
+  }
   const payload: Record<string, unknown> = { model: cfg.model, messages, stream, temperature: cfg.temperature };
   if (json) payload.response_format = { type: 'json_object' };
   return JSON.stringify(payload);
@@ -51,6 +64,10 @@ function parse(res: Response, data: unknown, provider: AIConfig['provider']): st
   if (provider === 'ollama') {
     const msg = (data as { message?: { content?: string } }).message;
     return msg?.content?.trim() ?? '';
+  }
+  if (provider === 'claude') {
+    const content = (data as { content?: Array<{ text?: string }> }).content;
+    return content?.[0]?.text?.trim() ?? '';
   }
   const choice = (data as { choices?: { message?: { content?: string } }[] }).choices?.[0];
   return choice?.message?.content?.trim() ?? '';

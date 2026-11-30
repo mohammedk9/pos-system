@@ -2,7 +2,7 @@
 // - يستخدم نفس آلية دخول تطبيق الانتظار: signInWithPassword (حساب موظف موجود مسبقاً).
 // - لا ينشئ حساباً، ولا يضيف نظام تسجيل للكاشير.
 // - outbox محلي لإرسال تغييرات الحالة/الإنشاء عند عودة الشبكة (idempotent).
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { load, save, uuid, type IntegrationConfig, type Invoice } from '../store';
 
 export type OrderStatus = 'preparing' | 'ready' | 'cancelled' | 'delivered';
@@ -40,9 +40,11 @@ interface Op {
 
 let cached: { key: string; client: SupabaseClient } | null = null;
 
-function clientOf(cfg: IntegrationConfig): SupabaseClient {
+async function clientOf(cfg: IntegrationConfig): Promise<SupabaseClient> {
   const key = `${cfg.url}|${cfg.anonKey}`;
   if (cached && cached.key === key) return cached.client;
+  // تحميل المكتبة عند الحاجة فقط (chunk منفصل) — لا يثقل التطبيق عند الإقلاع
+  const { createClient } = await import('@supabase/supabase-js');
   const client = createClient(cfg.url, cfg.anonKey, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pos.orders.auth' },
   });
@@ -56,7 +58,7 @@ export function integrationReady(cfg: IntegrationConfig): boolean {
 }
 
 async function ensureSession(cfg: IntegrationConfig): Promise<SupabaseClient> {
-  const db = clientOf(cfg);
+  const db = await clientOf(cfg);
   const { data } = await db.auth.getSession();
   if (data.session) return db;
   const { error } = await db.auth.signInWithPassword({ email: cfg.email.trim(), password: cfg.password });
@@ -91,7 +93,7 @@ export async function testConnection(cfg: IntegrationConfig): Promise<{ ok: bool
   if (!cfg.url.trim() || !cfg.anonKey.trim()) return { ok: false, message: 'أدخل رابط المشروع والمفتاح العام.' };
   if (!cfg.email.trim() || !cfg.password.trim()) return { ok: false, message: 'أدخل إيميل الأدمن وكلمة السر.' };
   try {
-    const db = clientOf(cfg);
+    const db = await clientOf(cfg);
     const { error: signErr } = await db.auth.signInWithPassword({ email: cfg.email.trim(), password: cfg.password });
     if (signErr) return { ok: false, message: signErr.message };
     const { error } = await db.rpc('admin_list_external_orders', { p_status: null, p_search: null, p_limit: 1 });
@@ -183,7 +185,7 @@ export async function flush(cfg: IntegrationConfig): Promise<void> {
 /** تسجيل الخروج ومسح الجلسة (لا يمسح بيانات الربط المحفوظة). */
 export async function signOut(cfg: IntegrationConfig): Promise<void> {
   try {
-    const db = clientOf(cfg);
+    const db = await clientOf(cfg);
     await db.auth.signOut();
   } catch {
     /* تجاهل */

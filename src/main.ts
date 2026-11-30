@@ -10,7 +10,7 @@ import QRCode from 'qrcode';
 import { t } from './i18n';
 import { addToCart, decFromCart } from './cart';
 import { loadProducts, persistProducts, removeProduct, upsertProduct } from './products';
-import { loadExpenses, loadInvoices, recentInvoices, yearSales } from './reports';
+import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth } from './reports';
 import { nextNo, resetCounter } from './counter';
 import { esc, toast, modal, confirm, closeModal } from './ui/kit';
 import { state } from './state';
@@ -58,6 +58,26 @@ async function loadPeriod(): Promise<void> {
     return;
   }
   state.periodInvoices = await recentInvoices(state.period === 'week' ? 7 : 30);
+}
+
+/** تحميل قائمة الأشهر واختيار الشهر الحالي إن لم يُحدَّد */
+async function loadMonths(): Promise<void> {
+  state.months = await listMonths();
+  if (!state.month || !state.months.includes(state.month)) {
+    state.month = state.months[0] ?? '';
+  }
+}
+
+/** تحميل بيانات الشهر المختار (فواتير + مصروفات) */
+async function loadMonthData(): Promise<void> {
+  if (!state.month) {
+    state.monthInvoices = [];
+    state.monthExpenses = [];
+    return;
+  }
+  const r = await loadMonth(state.month);
+  state.monthInvoices = r.invoices;
+  state.monthExpenses = r.expenses;
 }
 
 async function checkDay(): Promise<void> {
@@ -465,6 +485,8 @@ document.addEventListener('click', async (ev) => {
     if (state.tab === 'acct') {
       state.yearSales = await yearSales();
       await loadPeriod();
+      await loadMonths();
+      await loadMonthData();
     }
     render();
     return;
@@ -534,6 +556,12 @@ document.addEventListener('click', async (ev) => {
   if (d.period) {
     state.period = d.period as 'today' | 'week' | 'month';
     await loadPeriod();
+    render();
+    return;
+  }
+  if (d.month) {
+    state.month = d.month;
+    await loadMonthData();
     render();
     return;
   }

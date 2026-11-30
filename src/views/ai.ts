@@ -1,12 +1,8 @@
 import { State } from '../state';
 import { Offer } from '../store';
 import { t } from '../i18n';
-import { esc, barChart, hint } from '../ui/kit';
+import { esc, hint } from '../ui/kit';
 import { providerOptions } from './settings';
-import { byWeekday, hourly } from '../reports';
-
-const WEEK_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-const WEEK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** وصف مختصر لنوع العرض */
 function offerDesc(o: Offer, lang: 'ar' | 'en'): string {
@@ -50,32 +46,6 @@ function offersSection(s: State): string {
     ${cards || `<p class="muted">${esc(t('offers.empty'))}</p>`}`;
 }
 
-/** قسم التحليلات الأعمق */
-function analyticsSection(s: State): string {
-  const lang = s.settings.lang;
-  const invoices = s.periodInvoices.length ? s.periodInvoices : s.invoices;
-  const hours = hourly(invoices);
-  const week = byWeekday(invoices);
-  const names = lang === 'en' ? WEEK_EN : WEEK_AR;
-
-  // ساعات الذروة (أعلى 3 ساعات مبيعاً)
-  const peak = [...hours].sort((a, b) => b.sales - a.sales).slice(0, 3).filter((h) => h.sales > 0);
-  const peakText = peak.length
-    ? peak.map((h) => `${String(h.key).padStart(2, '0')}:00`).join(lang === 'en' ? ', ' : '، ')
-    : '—';
-
-  const hourChart = barChart(hours.map((h) => ({ label: `${h.key}`, value: h.sales })), 110);
-  const weekChart = barChart(week.map((d) => ({ label: names[d.key], value: d.sales })), 110);
-
-  return `<h2>${esc(t('analytics.title'))}</h2>
-    ${hint('help.analytics')}
-    <p class="muted">${esc(t('analytics.peak'))}: <b>${esc(peakText)}</b></p>
-    <label>${esc(t('analytics.hours'))}</label>
-    ${hourChart}
-    <label>${esc(t('analytics.week'))}</label>
-    ${weekChart}`;
-}
-
 export function viewAI(s: State): string {
   const a = s.settings.ai;
   const needsKey = a.provider !== 'ollama' && a.provider !== 'off';
@@ -109,7 +79,6 @@ export function viewAI(s: State): string {
     ${s.aiText ? `<p class="muted">${esc(t('ai.cached'))}</p>` : ''}
     ${body}
 
-    ${analyticsSection(s)}
     ${offersSection(s)}
   </section>`;
 }

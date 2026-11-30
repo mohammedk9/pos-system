@@ -134,6 +134,5 @@ export function receiptPanel(s: State): string {
     </div>
 
     <canvas id="preview" class="preview"></canvas>
-    <p class="muted">${esc(t('set.disclaimer'))}</p>
   </section>`;
 }

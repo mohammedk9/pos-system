@@ -61,6 +61,18 @@ export function confirm(title: string, onOk: () => void | Promise<void>): void {
   modal({ title, body: `<p class="muted">${esc(t('common.confirm'))}؟</p>`, okLabel: t('common.delete'), onOk });
 }
 
+/** مخطط أعمدة عمودية قابل للتمرير أفقياً (أسماء/أرقام غير متداخلة) */
+export function hBarChart(items: { label: string; value: number }[], height = 120): string {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  const cols = items
+    .map((it) => {
+      const h = Math.max(2, Math.round((it.value / max) * (height - 30)));
+      return `<div class="hb"><span class="hb-v">${it.value}</span><div class="hb-bar" style="height:${h}px"></div><span class="hb-l">${esc(it.label)}</span></div>`;
+    })
+    .join('');
+  return `<div class="hbwrap">${cols}</div>`;
+}
+
 /** مخطط أعمدة SVG بسيط (بدون مكتبة) */
 export function barChart(items: { label: string; value: number }[], height = 120): string {
   const max = Math.max(1, ...items.map((i) => i.value));

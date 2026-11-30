@@ -90,6 +90,10 @@ export const en: Record<string, string> = {
   'acct.nearLimit': 'Approaching the threshold: check with ZATCA about registration.',
   'acct.qtySold': 'Qty',
   'acct.profit': 'Profit',
+  'acct.month': 'Month',
+  'acct.daily': 'Net per day',
+  'acct.noMonth': 'No monthly data yet.',
+  'acct.totalCosts': 'Total costs',
 
   'set.printer': 'Printer',
   'set.ip': 'IP address',
@@ -193,11 +197,12 @@ export const en: Record<string, string> = {
   'help.analytics': 'Sales charts by hour and weekday are computed from the selected period invoices.',
   'help.integration': 'Link the cashier to the waiting app via Supabase (an existing admin account). Link data is stored on-device only and never included in backups.',
 
-  'ai.title': 'AI report',
+  'ai.title': 'AI',
   'ai.enable': 'Provider',
   'ai.pOff': 'Off',
   'ai.pOllama': 'Ollama (local)',
   'ai.pOpenai': 'OpenAI',
+  'ai.pClaude': 'Claude (Anthropic)',
   'ai.pOpenrouter': 'OpenRouter',
   'ai.pCustom': 'Custom (OpenAI compatible)',
   'ai.endpoint': 'Endpoint',
@@ -249,7 +254,7 @@ export const en: Record<string, string> = {
   'install.later': 'Later',
 
   'inv.invoice': 'Invoice',
-  'inv.receipt': 'Sales receipt',
+  'inv.receipt': 'Invoice',
   'inv.copyCustomer': 'Customer copy',
   'inv.copyStore': 'Store copy',
   'inv.no': 'Invoice no.',
