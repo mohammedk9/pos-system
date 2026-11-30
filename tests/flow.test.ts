@@ -40,7 +40,7 @@ describe('checkout flow (integration)', () => {
     });
     const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);
     const tax = calc(sum, 'incl');
-    const no = await nextNo('INV-', 6);
+    const no = await nextNo('INV-', 6, '2026-11-29');
     const compactDay = '20261129';
 
     expect(no).toBe(`INV-${compactDay}-000001`);

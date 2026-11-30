@@ -35,11 +35,15 @@ function headers(cfg: AIConfig): Record<string, string> {
   return h;
 }
 
-function body(cfg: AIConfig, messages: ChatMessage[], stream: boolean): string {
+function body(cfg: AIConfig, messages: ChatMessage[], stream: boolean, json = false): string {
   if (cfg.provider === 'ollama') {
-    return JSON.stringify({ model: cfg.model, messages, stream, options: { temperature: cfg.temperature } });
+    const payload: Record<string, unknown> = { model: cfg.model, messages, stream, options: { temperature: cfg.temperature } };
+    if (json) payload.format = 'json';
+    return JSON.stringify(payload);
   }
-  return JSON.stringify({ model: cfg.model, messages, stream, temperature: cfg.temperature });
+  const payload: Record<string, unknown> = { model: cfg.model, messages, stream, temperature: cfg.temperature };
+  if (json) payload.response_format = { type: 'json_object' };
+  return JSON.stringify(payload);
 }
 
 /** يقرأ الرد من Ollama (سطر JSON لكل رسالة) أو من OpenAI/OpenRouter */
@@ -52,7 +56,7 @@ function parse(res: Response, data: unknown, provider: AIConfig['provider']): st
   return choice?.message?.content?.trim() ?? '';
 }
 
-export async function chat(cfg: AIConfig, messages: ChatMessage[]): Promise<AIResult> {
+export async function chat(cfg: AIConfig, messages: ChatMessage[], json = false): Promise<AIResult> {
   const url = endpointOf(cfg);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60_000);
@@ -60,7 +64,7 @@ export async function chat(cfg: AIConfig, messages: ChatMessage[]): Promise<AIRe
     const res = await fetch(url, {
       method: 'POST',
       headers: headers(cfg),
-      body: body(cfg, messages, false),
+      body: body(cfg, messages, false, json),
       signal: ctrl.signal,
     });
     if (!res.ok) {

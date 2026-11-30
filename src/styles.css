@@ -139,6 +139,7 @@ label.check input { width: auto; }
 
 .warn { color: var(--err); font-weight: 700; }
 .muted { color: var(--muted); }
+.hint { font-size: 0.72rem; color: var(--muted); margin: 2px 0 8px; line-height: 1.5; }
 .preview { width: 100%; max-width: 320px; border: 1px dashed var(--line); border-radius: 8px; background: #fff; }
 .logo-prev { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .logo-prev img { height: 56px; width: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
@@ -222,3 +223,27 @@ button:disabled { opacity: 0.55; cursor: progress; }
 h2 { font-size: 1.05rem; margin: 16px 0 6px; }
 h2:first-child { margin-top: 0; }
 h3 { margin: 0 0 10px; font-size: 1.1rem; }
+
+/* ===== شريط ملخّص اليوم في الشاشة الرئيسية ===== */
+.daybar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.daybar .stat {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.daybar .stat .k { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+.daybar .stat b { font-size: 1.25rem; line-height: 1.2; }
+
+/* بطاقات أصناف أوضح وأكبر للمس */
+.item { border: 1px solid var(--line); background: #fff; }
+.item b { color: var(--acc); }

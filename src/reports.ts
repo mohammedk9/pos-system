@@ -119,3 +119,47 @@ export async function yearSales(): Promise<number> {
   }
   return s;
 }
+
+/* ============ تحليلات أعمق (المرحلة 2) ============ */
+
+export interface Bucket {
+  key: number; // الساعة 0..23 أو اليوم 0..6
+  count: number;
+  sales: number;
+}
+
+/** توزيع المبيعات على ساعات اليوم (0..23) من حقل ts في الفاتورة */
+export function hourly(invoices: Invoice[]): Bucket[] {
+  const out: Bucket[] = Array.from({ length: 24 }, (_, h) => ({ key: h, count: 0, sales: 0 }));
+  for (const inv of invoices) {
+    const h = new Date(inv.ts).getHours();
+    if (h >= 0 && h < 24) {
+      out[h].count += 1;
+      out[h].sales += inv.total;
+    }
+  }
+  return out;
+}
+
+/** توزيع المبيعات على أيام الأسبوع (0=الأحد .. 6=السبت) */
+export function byWeekday(invoices: Invoice[]): Bucket[] {
+  const out: Bucket[] = Array.from({ length: 7 }, (_, d) => ({ key: d, count: 0, sales: 0 }));
+  for (const inv of invoices) {
+    const d = new Date(inv.ts).getDay();
+    if (d >= 0 && d < 7) {
+      out[d].count += 1;
+      out[d].sales += inv.total;
+    }
+  }
+  return out;
+}
+
+/** فرق النسب بين فترتين (الحالية مقابل السابقة) */
+export function periodDelta(cur: Totals, prev: Totals): { sales: number; count: number; avg: number } {
+  const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 100) : 0);
+  return {
+    sales: pct(cur.sales, prev.sales),
+    count: pct(cur.count, prev.count),
+    avg: pct(cur.avg, prev.avg),
+  };
+}

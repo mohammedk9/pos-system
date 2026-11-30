@@ -48,7 +48,16 @@ export function viewSell(s: State): string {
     })
     .join('');
 
-  return `<div class="cols">
+  // شريط ملخّص اليوم (عدد الفواتير + الإجمالي)
+  const dayCount = s.invoices.length;
+  const dayTotal = s.invoices.reduce((a, i) => a + i.total, 0);
+  const summary = `<div class="daybar">
+    <div class="stat"><span class="k">${esc(t('acct.count'))}</span><b>${dayCount}</b></div>
+    <div class="stat"><span class="k">${esc(t('acct.sales'))}</span><b>${money(dayTotal)}</b></div>
+    <div class="stat"><span class="k">${esc(t('common.qty'))}</span><b>${cartQty(cart)}</b></div>
+  </div>`;
+
+  return `${summary}<div class="cols">
     <section class="grid-wrap">
       <div class="searchbar">
         <input id="q" placeholder="${esc(t('prod.searchPh'))}" value="${esc(s.query)}">

@@ -1,10 +1,10 @@
 import { state } from './state';
 import { t } from './i18n';
-import { save } from './store';
+import { Offer, OfferType, save, uuid } from './store';
 import { toast } from './ui/kit';
 import { render } from './render';
 import { chat, isConfigured } from './ai/provider';
-import { buildMessages, lowMargin } from './ai/prompt';
+import { buildMessages, buildOfferMessages, lowMargin } from './ai/prompt';
 import { idleProducts, rank, recentInvoices, totals, worst } from './reports';
 
 /** يحفظ إعدادات المزوّد من الحقول */
@@ -57,4 +57,117 @@ export async function runAI(): Promise<void> {
     state.aiBusy = false;
     render(state);
   }
+}
+
+/* ============ العروض الذكية ============ */
+
+const OFFER_TYPES: OfferType[] = ['percent', 'fixed', 'bundle', 'happyHour'];
+
+/** يحوّل رد JSON الخام إلى قائمة عروض مُتحقَّق منها (يتجاهل العناصر الفاسدة) */
+export function parseOffers(raw: string): Offer[] {
+  let data: unknown;
+  const cleaned = raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try {
+    data = JSON.parse(cleaned);
+  } catch {
+    // محاولة التقاط أول كائن JSON في النص
+    const s = cleaned.indexOf('{');
+    const e = cleaned.lastIndexOf('}');
+    if (s >= 0 && e > s) data = JSON.parse(cleaned.slice(s, e + 1));
+    else throw new Error('JSON غير صالح');
+  }
+  const arr = (data as { offers?: unknown }).offers;
+  if (!Array.isArray(arr)) throw new Error('لا توجد قائمة offers');
+  const out: Offer[] = [];
+  for (const item of arr) {
+    const o = item as Record<string, unknown>;
+    const type = String(o.type ?? '') as OfferType;
+    if (!OFFER_TYPES.includes(type)) continue;
+    const value = Number(o.value ?? 0);
+    if (!Number.isFinite(value)) continue;
+    const nameAr = String(o.nameAr ?? o.nameEn ?? '').trim();
+    const nameEn = String(o.nameEn ?? o.nameAr ?? '').trim();
+    if (!nameAr && !nameEn) continue;
+    const productIds = Array.isArray(o.productIds)
+      ? o.productIds.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      : [];
+    const days = Array.isArray(o.days) ? o.days.map((x) => Number(x)).filter((x) => x >= 0 && x <= 6) : [];
+    const from = o.from ? String(o.from) : undefined;
+    const to = o.to ? String(o.to) : undefined;
+    const bundleId = o.bundleId != null ? Number(o.bundleId) : undefined;
+    out.push({
+      id: uuid(),
+      nameAr: nameAr || nameEn,
+      nameEn: nameEn || nameAr,
+      type,
+      value,
+      productIds,
+      days,
+      from,
+      to,
+      bundleId: Number.isFinite(bundleId) ? bundleId : undefined,
+      active: true,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  if (!out.length) throw new Error('لم تُنتج عروضاً صالحة');
+  return out;
+}
+
+/** توليد عروض بالذكاء الاصطناعي وحفظها */
+export async function runOffers(): Promise<void> {
+  const a = state.settings.ai;
+  if (!isConfigured(a)) {
+    state.aiError = t('ai.err');
+    render(state);
+    return;
+  }
+  await saveAI();
+  state.aiBusy = true;
+  state.aiError = '';
+  render(state);
+
+  try {
+    const day = state.day;
+    const invoices = state.period === 'today' ? state.invoices : await recentInvoices(state.period === 'week' ? 7 : 30);
+    const T = totals(invoices, state.period === 'today' ? state.expenses : []);
+    const res = await chat(
+      a,
+      buildOfferMessages({
+        day,
+        lang: state.settings.lang,
+        totals: T,
+        top: rank(invoices, 'qty'),
+        worst: worst(invoices, 5),
+        idle: idleProducts(state.products, invoices),
+        lowMargin: lowMargin(state.products),
+        catalog: state.products.filter((p) => p.active),
+      }),
+      true, // json
+    );
+    const offers = parseOffers(res.text);
+    state.settings.offers = offers;
+    await save('cfg', state.settings);
+    toast(state.settings.lang === 'en' ? `Generated ${offers.length} offers` : `تم توليد ${offers.length} عرضاً`);
+  } catch (e) {
+    state.aiError = `${t('ai.err')}: ${(e as Error).message}`;
+  } finally {
+    state.aiBusy = false;
+    render(state);
+  }
+}
+
+/** تفعيل/تعطيل عرض */
+export async function toggleOffer(id: string, active: boolean): Promise<void> {
+  state.settings.offers = state.settings.offers.map((o) => (o.id === id ? { ...o, active } : o));
+  await save('cfg', state.settings);
+  render(state);
+}
+
+/** حذف عرض */
+export async function removeOffer(id: string): Promise<void> {
+  state.settings.offers = state.settings.offers.filter((o) => o.id !== id);
+  await save('cfg', state.settings);
+  toast(t('toast.removed'));
+  render(state);
 }

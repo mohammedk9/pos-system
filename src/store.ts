@@ -44,6 +44,11 @@ export interface Invoice {
   zatca?: 'none' | 'pending' | 'sent' | 'failed';
   /** رسالة الهيئة عند الإرسال */
   zatcaMsg?: string;
+  /** الخصم المطبّق (بالهللات) واسم العرض */
+  discount?: number;
+  offerName?: string;
+  /** رقم الطلب في تطبيق الانتظار (Supabase) لربط الفاتورة — إن وُجد */
+  supabaseNumber?: string;
   /** رقم الفاتورة في الهيئة (إن أعادت واحداً) */
   zatcaNo?: string;
   /** مستند UBL 2.1 الموقّع بترميز base64 — يُنتج عند تفعيل التوقيع */
@@ -59,9 +64,33 @@ export interface Expense {
   amount: number;
 }
 
-export type Template = 'classic' | 'modern' | 'minimal';
+export type Template = 'classic' | 'modern' | 'minimal' | 'thermal';
 export type ReceiptLang = 'ar' | 'en' | 'both';
 export type QrMode = 'invoice' | 'url';
+
+/** أنواع العروض */
+export type OfferType = 'percent' | 'fixed' | 'bundle' | 'happyHour';
+
+/** عرض ترويجي قابل للتفعيل/التعطيل */
+export interface Offer {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  type: OfferType;
+  /** percent: 0..100 | fixed: مبلغ بالهللات | bundle: سعر الحزمة بالهللات | happyHour: نسبة الخصم */
+  value: number;
+  /** الأصناف التي ينطبق عليها (فارغ = كل الأصناف) */
+  productIds: number[];
+  /** للعرض من نوع bundle: الصنف المجاني/المخفّض */
+  bundleId?: number;
+  /** أيام الأسبوع (0=الأحد .. 6=السبت) — فارغ = كل الأيام */
+  days: number[];
+  /** نافذة زمنية HH:MM (اختياري) */
+  from?: string;
+  to?: string;
+  active: boolean;
+  createdAt: string;
+}
 
 export interface ReceiptConfig {
   storeName: string;
@@ -85,6 +114,8 @@ export interface ReceiptConfig {
   copies: 1 | 2;
   showDate: boolean;
   showPay: boolean;
+  employee: string; // اسم الموظف (الكاشير)
+  pos: string; // اسم/رقم نقطة البيع
 }
 
 export type ZatcaEnv = 'off' | 'sandbox' | 'production';
@@ -110,6 +141,17 @@ export interface ZatcaConfig {
 
 export type AIProvider = 'off' | 'ollama' | 'openai' | 'openrouter' | 'custom';
 
+/** إعدادات ربط تطبيق الانتظار (Supabase) — بيانات على الجهاز فقط */
+export interface IntegrationConfig {
+  enabled: boolean;
+  url: string;
+  anonKey: string;
+  email: string;
+  password: string;
+  pollSeconds: number;
+  createOnInvoice: boolean;
+}
+
 export interface AIConfig {
   provider: AIProvider;
   endpoint: string;
@@ -128,6 +170,8 @@ export interface Settings {
   receipt: ReceiptConfig;
   ai: AIConfig;
   zatca: ZatcaConfig;
+  offers: Offer[];
+  integration: IntegrationConfig;
 }
 
 export const DEFAULT_ZATCA: ZatcaConfig = {
@@ -156,12 +200,14 @@ export const DEFAULT_RECEIPT: ReceiptConfig = {
   showQR: false,
   qrMode: 'invoice',
   qrUrl: '',
-  template: 'classic',
+  template: 'thermal',
   lang: 'ar',
   fontScale: 1,
   copies: 2,
   showDate: true,
   showPay: true,
+  employee: '',
+  pos: '1',
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -174,6 +220,8 @@ export const DEFAULT_SETTINGS: Settings = {
   receipt: DEFAULT_RECEIPT,
   ai: { provider: 'off', endpoint: 'http://localhost:11434', model: 'llama3.2', key: '', temperature: 0.4 },
   zatca: DEFAULT_ZATCA,
+  offers: [],
+  integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false },
 };
 
 export const money = (h: number) => `${(h / 100).toFixed(2)} ${CUR}`;
@@ -252,6 +300,8 @@ export function mergeSettings(raw: unknown): Settings {
     receipt: { ...DEFAULT_RECEIPT, ...(r.receipt ?? {}) },
     ai: { ...DEFAULT_SETTINGS.ai, ...(r.ai ?? {}) },
     zatca: { ...DEFAULT_ZATCA, ...(r.zatca ?? {}) },
+    offers: Array.isArray(r.offers) ? r.offers : [],
+    integration: { ...DEFAULT_SETTINGS.integration, ...(r.integration ?? {}) },
   };
 }
 

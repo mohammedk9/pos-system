@@ -21,6 +21,8 @@ export function collectReceipt(): void {
   set('address', g('r-addr'));
   set('headerNote', g('r-hnote'));
   set('footerNote', g('r-fnote'));
+  set('employee', g('r-emp'));
+  set('pos', g('r-pos'));
   set('logoWidth', Number(g('r-logoW')) || r.logoWidth);
   set('template', (g('r-tpl') as typeof r.template) || r.template);
   set('lang', (g('r-lang') as typeof r.lang) || r.lang);

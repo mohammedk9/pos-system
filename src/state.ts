@@ -1,8 +1,9 @@
 import { Cart } from './cart';
 import { Expense, Invoice, Product, Settings } from './store';
 
-export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings';
+export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings' | 'orders';
 export type Period = 'today' | 'week' | 'month';
+export type OrdersStatus = 'off' | 'connecting' | 'online' | 'error';
 
 export interface State {
   settings: Settings;
@@ -22,6 +23,9 @@ export interface State {
   rankKey: 'qty' | 'profit';
   tab: Tab;
   installPrompt: unknown;
+  orders: import('./integrations/orders').Order[];
+  ordersStatus: OrdersStatus;
+  ordersError: string;
 }
 
 export const state: State = {
@@ -48,15 +52,19 @@ export const state: State = {
       showQR: false,
       qrMode: 'invoice',
       qrUrl: '',
-      template: 'classic',
+      template: 'thermal',
       lang: 'ar',
       fontScale: 1,
       copies: 2,
       showDate: true,
       showPay: true,
+      employee: '',
+      pos: '1',
     },
     ai: { provider: 'off', endpoint: 'http://localhost:11434', model: 'llama3.2', key: '', temperature: 0.4 },
     zatca: { env: 'off', csid: '', privateKey: '', otp: '', sellerUuid: '', sellerName: '', vatNumber: '' },
+    offers: [],
+    integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false },
   },
   products: [],
   cart: new Map(),
@@ -74,4 +82,7 @@ export const state: State = {
   rankKey: 'qty',
   tab: 'sell',
   installPrompt: null,
+  orders: [],
+  ordersStatus: 'off',
+  ordersError: '',
 };

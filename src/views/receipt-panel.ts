@@ -1,6 +1,6 @@
 import { State } from '../state';
 import { t } from '../i18n';
-import { esc } from '../ui/kit';
+import { esc, hint } from '../ui/kit';
 import { opt } from './settings';
 
 /** لوحة مصمّم الفاتورة — كل الحقول + المعاينة الحيّة */
@@ -13,16 +13,23 @@ export function receiptPanel(s: State): string {
       <div><label>${esc(t('set.storeName'))}</label><input id="r-sname" value="${esc(r.storeName)}"></div>
       <div><label>${esc(t('set.storeNameEn'))}</label><input id="r-snameen" value="${esc(r.storeNameEn)}" dir="ltr"></div>
     </div>
+    ${hint('help.storeName')}
+    ${hint('help.storeNameEn')}
     <div class="grid2">
       <div><label>${esc(t('set.subtitle'))}</label><input id="r-sub" value="${esc(r.subtitle)}"></div>
       <div><label>${esc(t('set.phone'))}</label><input id="r-phone" value="${esc(r.phone)}" dir="ltr"></div>
     </div>
+    ${hint('help.subtitle')}
+    ${hint('help.phone')}
     <div class="grid2">
       <div><label>${esc(t('set.taxNo'))}</label><input id="r-tax" value="${esc(r.taxNumber)}" dir="ltr"></div>
       <div><label>${esc(t('set.address'))}</label><input id="r-addr" value="${esc(r.address)}"></div>
     </div>
+    ${hint('help.taxNo')}
+    ${hint('help.address')}
 
     <label>${esc(t('set.logo'))}</label>
+    ${hint('help.logo')}
     ${
       r.logo
         ? `<div class="logo-prev"><img src="${r.logo}" alt="logo"><button class="ghost" data-logodel>${esc(t('set.removeLogo'))}</button></div>`
@@ -35,11 +42,21 @@ export function receiptPanel(s: State): string {
       <div><label>${esc(t('set.headerNote'))}</label><input id="r-hnote" value="${esc(r.headerNote)}"></div>
       <div><label>${esc(t('set.footerNote'))}</label><input id="r-fnote" value="${esc(r.footerNote)}"></div>
     </div>
+    ${hint('help.headerNote')}
+    ${hint('help.footerNote')}
+
+    <div class="grid2">
+      <div><label>${esc(t('set.employee'))}</label><input id="r-emp" value="${esc(r.employee)}"></div>
+      <div><label>${esc(t('set.pos'))}</label><input id="r-pos" value="${esc(r.pos)}" dir="ltr"></div>
+    </div>
+    ${hint('help.employee')}
+    ${hint('help.pos')}
 
     <div class="grid2">
       <div><label>${esc(t('set.template'))}</label>
         <select id="r-tpl">${opt(
           [
+            { v: 'thermal', label: t('set.tplThermal') },
             { v: 'classic', label: t('set.tplClassic') },
             { v: 'modern', label: t('set.tplModern') },
             { v: 'minimal', label: t('set.tplMinimal') },
@@ -56,6 +73,8 @@ export function receiptPanel(s: State): string {
           r.lang,
         )}</select></div>
     </div>
+    ${hint('help.template')}
+    ${hint('help.receiptLang')}
 
     <div class="grid2">
       <div><label>${esc(t('set.fontScale'))} <span class="muted" id="fs-v">${r.fontScale.toFixed(2)}</span></label>
@@ -69,6 +88,8 @@ export function receiptPanel(s: State): string {
           String(r.copies) as '1' | '2',
         )}</select></div>
     </div>
+    ${hint('help.fontScale')}
+    ${hint('help.copies')}
 
     <div class="grid2">
       <div><label>${esc(t('set.logo'))} — ${esc(t('common.preview'))}</label>
@@ -80,6 +101,11 @@ export function receiptPanel(s: State): string {
         <label class="check"><input type="checkbox" id="r-showpay" ${r.showPay ? 'checked' : ''}> ${esc(t('set.showPay'))}</label>
       </div>
     </div>
+    ${hint('help.logoWidth')}
+    ${hint('help.showLogo')}
+    ${hint('help.showQR')}
+    ${hint('help.showDate')}
+    ${hint('help.showPay')}
 
     ${
       r.showQR
@@ -97,6 +123,7 @@ export function receiptPanel(s: State): string {
                  ? `<div><label>${esc(t('set.qrUrl'))}</label><input id="r-qrUrl" value="${esc(r.qrUrl)}" dir="ltr" placeholder="https://..."></div>`
                  : ''
              }
+             ${hint('help.qrMode')}
            </div>`
         : ''
     }

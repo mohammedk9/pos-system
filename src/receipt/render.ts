@@ -12,8 +12,11 @@ import {
   loadImage,
   makePen,
   pair,
+  pairBi,
+  boxCenter,
   readyFonts,
 } from './canvas';
+import { drawCode128 } from './barcode';
 import QRCode from 'qrcode';
 import type { Invoice, ZatcaConfig } from '../store';
 import { zatcaQr } from '../zatca/qr';
@@ -43,6 +46,12 @@ export interface ReceiptCopy {
   pricesExcl: string;
   internal: string;
   taxNo: string;
+  order: string;
+  orderDate: string;
+  printTime: string;
+  pos: string;
+  products: string;
+  subtotal: string;
 }
 
 export function copyFor(cfg: ReceiptConfig, t: (k: string) => string): ReceiptCopy {
@@ -72,6 +81,12 @@ export function copyFor(cfg: ReceiptConfig, t: (k: string) => string): ReceiptCo
     pricesExcl: t('inv.pricesExcl'),
     internal: t('inv.internal'),
     taxNo: t('inv.taxNo'),
+    order: t('inv.order'),
+    orderDate: t('inv.orderDate'),
+    printTime: t('inv.printTime'),
+    pos: t('inv.pos'),
+    products: t('inv.products'),
+    subtotal: t('inv.subtotal'),
   };
 }
 
@@ -84,6 +99,29 @@ const dateStr = (ts: string, lang: string) =>
     minute: '2-digit',
   });
 
+/** تاريخ/وقت بأرقام إنجليزية دائماً: DD/MM/YYYY HH:MM AM/PM */
+function stampStr(ts: string | Date): string {
+  const d = typeof ts === 'string' ? new Date(ts) : ts;
+  const p = (n: number) => String(n).padStart(2, '0');
+  const date = `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+  let h = d.getHours();
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${date} ${p(h)}:${p(d.getMinutes())} ${ampm}`;
+}
+
+/** رقم الطلب = الرقم التسلسلي في نهاية رقم الفاتورة */
+function orderNoOf(inv: Invoice): string {
+  const m = inv.no.match(/(\d+)\s*$/);
+  return m ? m[1] : inv.no;
+}
+
+/** رمز العملة ومنسّق المبلغ حسب لغة الفاتورة (ر.س | SR) */
+function moneyCur(lang: string) {
+  const cur = lang === 'en' ? 'SR' : 'ر.س';
+  return { cur, amt: (halalas: number) => `${(halalas / 100).toFixed(2)} ${cur}` };
+}
+
 /** يرسم الفاتورة على Canvas according to cfg.template — نفس الدالة للمعاينة والطباعة */
 export async function renderReceipt(
   cfg: ReceiptConfig,
@@ -94,6 +132,11 @@ export async function renderReceipt(
 ): Promise<HTMLCanvasElement> {
   await readyFonts();
   const rtl = cfg.lang !== 'en';
+  const tpl: Template = cfg.template;
+
+  // القالب الحراري الجديد (80mm) — نسخة العميل الكاملة
+  if (tpl === 'thermal') return renderThermal(cfg, inv, c, copyLabel, rtl, zatca);
+
   const tall = document.createElement('canvas');
   tall.width = W;
   tall.height = 2400;
@@ -105,7 +148,6 @@ export async function renderReceipt(
 
   const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
   const vat = (inv.mode ?? 'none') !== 'none';
-  const tpl: Template = cfg.template;
 
   // ===== الترويسة =====
   if (tpl === 'modern') {
@@ -185,6 +227,159 @@ export async function renderReceipt(
   if (cfg.footerNote) gap(pen, 4);
   center(pen, vat ? c.notApproved : c.thanks, 20);
   if (vat) center(pen, inv.mode === 'add' ? c.pricesExcl : c.pricesIncl, 18);
+
+  return crop(tall, pen.y + 8);
+}
+
+/** اسم الصنف حسب لغة الفاتورة */
+function lineName(cfg: ReceiptConfig, it: { nameAr: string; nameEn: string }): string {
+  if (cfg.lang === 'both') return [it.nameAr, it.nameEn].filter(Boolean).join(' / ');
+  return cfg.lang === 'en' ? it.nameEn || it.nameAr : it.nameAr || it.nameEn;
+}
+
+/** القالب الحراري الجديد (80mm) — نسخة العميل الكاملة بالمواصفات المطلوبة. */
+async function renderThermal(
+  cfg: ReceiptConfig,
+  inv: Invoice,
+  c: ReceiptCopy,
+  copyLabel: string | undefined,
+  rtl: boolean,
+  zatca?: ZatcaConfig,
+): Promise<HTMLCanvasElement> {
+  const tall = document.createElement('canvas');
+  tall.width = W;
+  tall.height = 8000; // مرتفع بما يكفي لعدد غير محدود من المنتجات (يُقصّ لاحقاً)
+  const ctx = tall.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, tall.height);
+  ctx.fillStyle = '#000';
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+
+  const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  const { amt } = moneyCur(cfg.lang);
+  const vat = (inv.mode ?? 'none') !== 'none';
+  const subtotal = inv.lines.reduce((s, l) => s + l.qty * l.price, 0);
+
+  // ===== الترويسة (توسيط كامل) =====
+  if (cfg.showLogo && cfg.logo) {
+    try {
+      const img = await loadImage(cfg.logo);
+      const w = Math.min(cfg.logoWidth, W - PAD * 4);
+      const h = Math.round((img.height / img.width) * w);
+      ctx.drawImage(img, (W - w) / 2, pen.y, w, Math.min(h, 320));
+      pen.y += Math.min(h, 320) + 8;
+    } catch {
+      /* شعار تالف: نتجاهله */
+    }
+  }
+  const nameLine = [cfg.storeNameEn, cfg.storeName].filter(Boolean).join(' | ');
+  if (nameLine) center(pen, nameLine, 20);
+  center(pen, vat ? c.invoice : c.receipt, 30, true);
+  if (copyLabel) center(pen, copyLabel, 22, true);
+  if (cfg.headerNote) centerBlock(pen, cfg.headerNote, 18);
+  hr(pen, false);
+
+  // ===== بيانات الفاتورة (5 صفوف) =====
+  if (cfg.showDate) pairBi(pen, c.orderDate, 'Order Date', stampStr(inv.ts), 22);
+  pairBi(pen, c.printTime, 'Print Time', stampStr(new Date()), 22);
+  pairBi(pen, c.no, 'Invoice No', inv.no, 22, true);
+  pairBi(pen, c.cashier, 'Employee', cfg.employee || '-', 22);
+  pairBi(pen, c.pos, 'POS', cfg.pos || '-', 22);
+  hr(pen, false);
+
+  // ===== رقم الطلب =====
+  boxCenter(pen, `${c.order}#${orderNoOf(inv)}`, 40);
+
+  // ===== جدول المنتجات =====
+  pair(pen, c.products, c.total, 24, true);
+  hr(pen, false);
+  for (const it of inv.lines) {
+    pair(pen, lineName(cfg, it), amt(it.qty * it.price), 24);
+    pair(pen, `${c.qty} ${it.qty}X (${amt(it.price)})`, '', 18);
+    hr(pen, false);
+  }
+
+  // ===== الدفع والمجاميع =====
+  hr(pen, true); // خط منقّط
+  const payLabel = inv.pay === 'card' ? `${c.card} - Card` : `${c.cash} - Cash`;
+  pair(pen, payLabel, amt(inv.total), 24);
+  hr(pen, false); // خط متصل
+  pair(pen, c.subtotal, amt(subtotal), 24);
+  if (inv.discount && inv.discount > 0) {
+    const dl = `${cfg.lang === 'en' ? 'Discount' : 'خصم'}${inv.offerName ? ` (${inv.offerName})` : ''}`;
+    pair(pen, dl, `- ${amt(inv.discount)}`, 22);
+  }
+  pair(pen, c.total, amt(inv.total), 32, true);
+  hr(pen, true); // خط منقّط
+
+  // ===== التذييل: QR اختياري ثم باركود Code128 + الرقم =====
+  if (cfg.showQR) {
+    gap(pen, 6);
+    const payload =
+      zatca && cfg.qrMode === 'invoice' ? zatcaQr(inv, zatca) : cfg.qrMode === 'url' && cfg.qrUrl ? cfg.qrUrl : `${inv.no}|${amt(inv.total)}`;
+    try {
+      const qr = await loadImage(await QRCode.toDataURL(payload, { width: 220, margin: 0 }));
+      ctx.drawImage(qr, (W - 220) / 2, pen.y, 220, 220);
+      pen.y += 230;
+    } catch {
+      /* QR فشل: لا نكسر الفاتورة */
+    }
+  }
+  gap(pen, 6);
+  drawCode128(ctx, inv.no, W / 2, Math.round(pen.y), W - PAD * 4, 120);
+  pen.y += 132;
+  center(pen, inv.no, 22, true);
+
+  // ===== عبارات التذييل =====
+  gap(pen, 4);
+  if (cfg.footerNote) centerBlock(pen, cfg.footerNote, 18);
+  center(pen, vat ? c.notApproved : c.thanks, 18);
+  if (vat) center(pen, inv.mode === 'add' ? c.pricesExcl : c.pricesIncl, 16);
+
+  return crop(tall, pen.y + 8);
+}
+
+/** نسخة الكاشير الصغيرة — تفاصيل الطلب فقط (الأصناف + الإجمالي). */
+export async function renderCashierReceipt(cfg: ReceiptConfig, inv: Invoice, c: ReceiptCopy): Promise<HTMLCanvasElement> {
+  await readyFonts();
+  const rtl = cfg.lang !== 'en';
+  const tall = document.createElement('canvas');
+  tall.width = W;
+  tall.height = 5000;
+  const ctx = tall.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, tall.height);
+  ctx.fillStyle = '#000';
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+
+  const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  const { amt } = moneyCur(cfg.lang);
+
+  const nameLine = [cfg.storeNameEn, cfg.storeName].filter(Boolean).join(' | ');
+  center(pen, nameLine || c.storeName, 24, true);
+  center(pen, c.copyStore, 18);
+  hr(pen, true);
+
+  boxCenter(pen, `${c.order}#${orderNoOf(inv)}`, 34);
+  pair(pen, c.no, inv.no, 20);
+  hr(pen, false);
+
+  pair(pen, c.products, c.total, 22, true);
+  hr(pen, false);
+  for (const it of inv.lines) {
+    pair(pen, lineName(cfg, it), amt(it.qty * it.price), 22);
+    pair(pen, `${c.qty} ${it.qty}X (${amt(it.price)})`, '', 16);
+    hr(pen, false);
+  }
+
+  hr(pen, true);
+  if (inv.discount && inv.discount > 0) {
+    const dl = `${cfg.lang === 'en' ? 'Discount' : 'خصم'}${inv.offerName ? ` (${inv.offerName})` : ''}`;
+    pair(pen, dl, `- ${amt(inv.discount)}`, 20);
+  }
+  pair(pen, c.total, amt(inv.total), 28, true);
+  gap(pen, 4);
+  center(pen, c.thanks, 18);
 
   return crop(tall, pen.y + 8);
 }

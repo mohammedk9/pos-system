@@ -62,6 +62,59 @@ export function hr(pen: Pen, dashed = false): void {
   pen.y += 10 * pen.scale;
 }
 
+/** صف: عنوان ثنائي اللغة (عربي فوق إنجليزي أصغر) يميناً، وقيمة يساراً (بأرقام لاتينية). */
+export function pairBi(pen: Pen, rightTop: string, rightBottom: string, left: string, size = 24, bold = false): void {
+  const { ctx } = pen;
+  const fs = px(size, pen.scale);
+  const fsSmall = px(Math.round(size * 0.7), pen.scale);
+  const gapY = Math.round(fs * 1.12);
+  const totalH = gapY + fsSmall;
+
+  ctx.textBaseline = 'top';
+  ctx.direction = pen.rtl ? 'rtl' : 'ltr';
+
+  // العنوان على اليمين (سطرين)
+  ctx.textAlign = pen.rtl ? 'right' : 'left';
+  const rx = pen.rtl ? W - PAD : PAD;
+  ctx.font = `${bold ? 'bold ' : ''}${fs}px ${pen.rtl ? FONT_AR : FONT_EN}`;
+  ctx.fillText(rightTop, rx, pen.y);
+  if (rightBottom) {
+    ctx.font = `${fsSmall}px ${FONT_EN}`;
+    ctx.fillText(rightBottom, rx, pen.y + gapY);
+  }
+
+  // القيمة على اليسار — دائماً بخط لاتيني لضمان أرقام إنجليزية واتجاه LTR
+  ctx.font = `${bold ? 'bold ' : ''}${fs}px ${FONT_EN}`;
+  ctx.textAlign = pen.rtl ? 'left' : 'right';
+  ctx.direction = 'ltr';
+  const lx = pen.rtl ? PAD : W - PAD;
+  ctx.fillText(left, lx, pen.y + Math.max(0, Math.round((totalH - fs) / 2)));
+
+  pen.y += totalH + Math.round(6 * pen.scale);
+}
+
+/** مستطيل بحدود سوداء ونص وسط بخط كبير عريض (يُستخدم لرقم الطلب). */
+export function boxCenter(pen: Pen, text: string, size: number): void {
+  const { ctx } = pen;
+  const fs = px(size, pen.scale);
+  const padX = Math.round(18 * pen.scale);
+  const padY = Math.round(10 * pen.scale);
+  ctx.font = `bold ${fs}px ${pen.rtl ? FONT_AR : FONT_EN}`;
+  const tw = ctx.measureText(text).width;
+  const boxW = Math.min(W - PAD * 2, tw + padX * 2);
+  const boxH = fs + padY * 2;
+  const x = (W - boxW) / 2;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.direction = pen.rtl ? 'rtl' : 'ltr';
+  ctx.lineWidth = Math.max(2, Math.round(2 * pen.scale));
+  ctx.strokeStyle = '#000';
+  ctx.strokeRect(x, pen.y, boxW, boxH);
+  ctx.fillStyle = '#000';
+  ctx.fillText(text, W / 2, pen.y + padY);
+  pen.y += boxH + Math.round(8 * pen.scale);
+}
+
 export function gap(pen: Pen, n = 10): void {
   pen.y += n * pen.scale;
 }

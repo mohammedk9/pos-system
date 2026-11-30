@@ -1,5 +1,8 @@
 import { t } from '../i18n';
 
+/** نص توضيحي صغير أسفل الحقل */
+export const hint = (key: string): string => `<p class="hint">${esc(t(key))}</p>`;
+
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

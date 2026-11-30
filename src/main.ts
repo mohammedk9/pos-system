@@ -2,7 +2,7 @@ import { App } from '@capacitor/app';
 import './styles.css';
 import { buildJob } from './escpos';
 import { sendToPrinter } from './printer';
-import { copyFor, copyLabels, renderReceipt } from './receipt/render';
+import { copyFor, copyLabels, renderCashierReceipt, renderReceipt } from './receipt/render';
 import { imageData } from './receipt/canvas';
 import { calc } from './vat';
 import { Expense, Invoice, Line, ZatcaConfig, ZatcaEnv, loadSettings, save, today, uuid, zatcaReady } from './store';
@@ -19,7 +19,18 @@ import { applyLang, render as draw } from './render';
 import { productForm } from './views/products';
 import { doExport, doImport, pickLogo, onFileLogo } from './files';
 import { collectReceipt, paintPreview } from './preview';
-import { runAI, saveAI } from './ai-actions';
+import { runAI, saveAI, runOffers, toggleOffer, removeOffer } from './ai-actions';
+import { bestOfferForCart } from './offers';
+import {
+  createOrderForInvoice,
+  flush as flushOrders,
+  integrationReady,
+  listOrders,
+  setStatus as setOrderStatus,
+  signOut as ordersSignOut,
+  testConnection,
+  type OrderStatus,
+} from './integrations/orders';
 import { setupInstall } from './install';
 import { reportInvoice, probeGateway } from './zatca/client';
 import { zatcaQr, zatcaQrPlain } from './zatca/qr';
@@ -65,11 +76,18 @@ async function init(): Promise<void> {
   state.yearSales = await yearSales();
   render();
   setupInstall();
+  startOrdersPolling();
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void checkDay();
+    if (!document.hidden) {
+      void checkDay();
+      if (state.settings.integration.enabled) void refreshOrders();
+    }
   });
-  App.addListener('resume', () => void checkDay());
+  App.addListener('resume', () => {
+    void checkDay();
+    if (state.settings.integration.enabled) void refreshOrders();
+  });
 }
 
 /* ============ البيع ============ */
@@ -79,8 +97,14 @@ async function printInvoice(inv: Invoice): Promise<void> {
   const cfg = state.settings.receipt;
   const c = copyFor(cfg, t);
   const images = [];
-  for (const label of copyLabels(c, cfg.copies)) {
-    images.push(imageData(await renderReceipt(cfg, inv, c, label, state.settings.zatca)));
+  if (cfg.template === 'thermal') {
+    // نسخة العميل الكبيرة + نسخة الكاشير الصغيرة (تفاصيل الطلب فقط)
+    images.push(imageData(await renderReceipt(cfg, inv, c, c.copyCustomer, state.settings.zatca)));
+    images.push(imageData(await renderCashierReceipt(cfg, inv, c)));
+  } else {
+    for (const label of copyLabels(c, cfg.copies)) {
+      images.push(imageData(await renderReceipt(cfg, inv, c, label, state.settings.zatca)));
+    }
   }
   await sendToPrinter(state.settings.ip, state.settings.port, buildJob(images));
 }
@@ -124,7 +148,11 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
   }));
   const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);
   const cogs = lines.reduce((s, l) => s + l.qty * l.cost, 0);
-  const tax = calc(sum, state.settings.vat);
+  // أفضل عرض مؤهّل (مفعّل + ضمن الجدولة) يُطبَّق تلقائياً
+  const priceOf = (id: number) => state.products.find((p) => p.id === id)?.price ?? 0;
+  const best = bestOfferForCart(state.settings.offers, state.cart, priceOf, new Date(), state.settings.lang);
+  const discount = best ? Math.min(best.discount, sum) : 0;
+  const tax = calc(sum - discount, state.settings.vat);
 
   const inv: Invoice = {
     no: await nextNo(state.settings.prefix, state.settings.digits),
@@ -138,11 +166,22 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
     cost: cogs,
     mode: state.settings.vat,
     zatca: 'none',
+    discount,
+    offerName: best?.name,
   };
   state.invoices.push(inv);
   await save(`inv:${state.day}`, state.invoices); // الحفظ قبل الطباعة دائماً
   state.cart = new Map();
   render();
+
+  // إنشاء طلب في تطبيق الانتظار (اختياري) — لا يعطّل البيع إن فشل
+  if (state.settings.integration.enabled && state.settings.integration.createOnInvoice) {
+    try {
+      await createOrderForInvoice(state.settings.integration, inv, state.settings.receipt.employee);
+    } catch {
+      /* تجاهل: فشل المزامنة لا يوقف البيع */
+    }
+  }
 
   // 1) الطباعة الحرارية عبر 9100 (المسار الأساسي)
   try {
@@ -237,8 +276,24 @@ async function commitSettings(next: ZatcaConfig): Promise<void> {
   s.zatca = next;
   collectReceipt();
   await persistSettings();
+  startOrdersPolling();
   render();
   toast(t('set.saved'));
+}
+
+/** يقرأ حقول ربط تطبيق الانتظار من النموذج (بدون حفظ) */
+function readIntegrationForm() {
+  const s = state.settings.integration;
+  const chk = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.checked ?? false;
+  return {
+    enabled: chk('int-enabled'),
+    url: val('int-url') || s.url,
+    anonKey: val('int-key') || s.anonKey,
+    email: val('int-email') || s.email,
+    password: (document.getElementById('int-pass') as HTMLInputElement | null)?.value ?? s.password,
+    pollSeconds: Math.min(60, Math.max(3, num('int-poll') || s.pollSeconds)),
+    createOnInvoice: chk('int-create'),
+  };
 }
 
 async function saveSettings(): Promise<void> {
@@ -248,6 +303,7 @@ async function saveSettings(): Promise<void> {
   s.vat = (val('vat') as typeof s.vat) || 'none';
   s.prefix = val('prefix');
   s.digits = Math.min(12, Math.max(1, num('digits') || 6));
+  s.integration = readIntegrationForm();
 
   const next = readZatcaForm();
   // التبديل إلى الإنتاج بلا شهادة = لا إرسال ممكن؛ ننبّه بدل الحفظ الصامت
@@ -306,6 +362,95 @@ async function showZatcaQr(): Promise<void> {
     okLabel: t('common.close'),
     onOk: () => closeModal(),
   });
+}
+
+/* ============ ربط تطبيق الانتظار ============ */
+
+let ordersTimer: number | undefined;
+
+/** يجلب الطلبات ويزامن الطابور ويحدّث مؤشر الحالة */
+async function refreshOrders(): Promise<void> {
+  const cfg = state.settings.integration;
+  if (!cfg.enabled) {
+    state.ordersStatus = 'off';
+    return;
+  }
+  if (!integrationReady(cfg)) {
+    state.ordersStatus = 'error';
+    state.ordersError = t('orders.incomplete');
+    render();
+    return;
+  }
+  state.ordersStatus = 'connecting';
+  try {
+    await flushOrders(cfg); // إرسال أي تغييرات معلّقة أولاً
+    state.orders = await listOrders(cfg);
+    state.ordersStatus = 'online';
+    state.ordersError = '';
+  } catch (e) {
+    state.ordersStatus = 'error';
+    state.ordersError = (e as Error).message;
+  }
+  render();
+}
+
+function startOrdersPolling(): void {
+  stopOrdersPolling();
+  if (!state.settings.integration.enabled) return;
+  void refreshOrders();
+  const secs = Math.max(3, state.settings.integration.pollSeconds) * 1000;
+  ordersTimer = window.setInterval(() => {
+    if (state.tab === 'orders') void refreshOrders();
+  }, secs);
+}
+
+function stopOrdersPolling(): void {
+  if (ordersTimer !== undefined) {
+    clearInterval(ordersTimer);
+    ordersTimer = undefined;
+  }
+}
+
+/** اختبار الاتصال من الحقول الحالية (بدون حفظ) */
+async function testIntegration(): Promise<void> {
+  const cfg = { ...state.settings.integration, ...readIntegrationForm() };
+  toast(state.settings.lang === 'en' ? 'Testing connection…' : 'جارٍ اختبار الاتصال…');
+  const r = await testConnection(cfg);
+  modal({
+    title: t('set.intTest'),
+    body: `<p class="${r.ok ? '' : 'warn'}">${esc(r.message)}</p>`,
+    okLabel: t('common.close'),
+    onOk: () => closeModal(),
+  });
+}
+
+/** خروج ومسح بيانات الربط */
+async function logoutIntegration(): Promise<void> {
+  await ordersSignOut(state.settings.integration);
+  state.settings.integration = {
+    ...state.settings.integration,
+    enabled: false,
+    password: '',
+  };
+  state.orders = [];
+  state.ordersStatus = 'off';
+  await persistSettings();
+  stopOrdersPolling();
+  render();
+  toast(t('set.intCleared'));
+}
+
+/** تغيير حالة طلب (تحديث محلي فوري ثم إرسال) */
+async function changeOrderStatus(status: OrderStatus, num: string): Promise<void> {
+  state.orders = state.orders.map((o) => (o.number === num ? { ...o, status } : o));
+  render();
+  try {
+    await setOrderStatus(state.settings.integration, num, status);
+    toast(`${t('orders.updated')} #${num}`);
+  } catch (e) {
+    toast(`${t('orders.updateFail')}: ${(e as Error).message}`, true);
+  }
+  void refreshOrders();
 }
 
 /* ============ الأحداث ============ */
@@ -427,6 +572,13 @@ document.addEventListener('click', async (ev) => {
   if (d.zqr !== undefined) return void (await showZatcaQr());
   if (d.aiRun !== undefined) return void (await runAI());
   if (d.aiSave !== undefined) return void (await saveAI());
+  if (d.aiOffers !== undefined) return void (await runOffers());
+  if (d.toggleOffer) return void (await toggleOffer(d.toggleOffer, d.active === '1'));
+  if (d.delOffer) return void (await removeOffer(d.delOffer));
+  if (d.intTest !== undefined) return void (await testIntegration());
+  if (d.intLogout !== undefined) return void (await logoutIntegration());
+  if (d.ordersRefresh !== undefined) return void (await refreshOrders());
+  if (d.setStatus && d.num) return void (await changeOrderStatus(d.setStatus as OrderStatus, d.num));
 });
 
 document.addEventListener('input', (ev) => {

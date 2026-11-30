@@ -14,6 +14,7 @@ vi.mock('@capacitor/preferences', () => ({
 beforeAll(() => {
   const ctxStub = {
     fillRect() {},
+    strokeRect() {},
     drawImage() {},
     fillText() {},
     measureText: () => ({ width: 10 }),

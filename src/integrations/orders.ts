@@ -1,0 +1,191 @@
+// عميل ربط تطبيق الانتظار (Supabase) — الكاشير عميل فقط.
+// - يستخدم نفس آلية دخول تطبيق الانتظار: signInWithPassword (حساب موظف موجود مسبقاً).
+// - لا ينشئ حساباً، ولا يضيف نظام تسجيل للكاشير.
+// - outbox محلي لإرسال تغييرات الحالة/الإنشاء عند عودة الشبكة (idempotent).
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { load, save, uuid, type IntegrationConfig, type Invoice } from '../store';
+
+export type OrderStatus = 'preparing' | 'ready' | 'cancelled' | 'delivered';
+
+export interface Order {
+  id: string;
+  number: string;
+  customerName: string;
+  phone: string;
+  itemName: string;
+  quantity: number;
+  items: Array<{ name: string; quantity: number }>;
+  deliveryType: 'delivery' | 'pickup';
+  address: string;
+  notes: string;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const OUTBOX_KEY = 'orders:outbox';
+
+interface Op {
+  id: string;
+  kind: 'status' | 'create';
+  number: string;
+  status?: OrderStatus;
+  customerName?: string;
+  itemName?: string;
+  quantity?: number;
+  created: string;
+}
+
+/* ------------------------------------------------------------------ العميل */
+
+let cached: { key: string; client: SupabaseClient } | null = null;
+
+function clientOf(cfg: IntegrationConfig): SupabaseClient {
+  const key = `${cfg.url}|${cfg.anonKey}`;
+  if (cached && cached.key === key) return cached.client;
+  const client = createClient(cfg.url, cfg.anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pos.orders.auth' },
+  });
+  cached = { key, client };
+  return client;
+}
+
+/** هل الربط مفعّل ومكتمل بما يكفي للاتصال؟ */
+export function integrationReady(cfg: IntegrationConfig): boolean {
+  return cfg.enabled && !!cfg.url.trim() && !!cfg.anonKey.trim() && !!cfg.email.trim() && !!cfg.password.trim();
+}
+
+async function ensureSession(cfg: IntegrationConfig): Promise<SupabaseClient> {
+  const db = clientOf(cfg);
+  const { data } = await db.auth.getSession();
+  if (data.session) return db;
+  const { error } = await db.auth.signInWithPassword({ email: cfg.email.trim(), password: cfg.password });
+  if (error) throw new Error(error.message);
+  return db;
+}
+
+/* --------------------------------------------------------------- الطلبات */
+
+function normalize(row: Record<string, unknown>): Order {
+  const rawItems = Array.isArray(row.items) ? (row.items as Array<Record<string, unknown>>) : [];
+  const items = rawItems.map((it) => ({ name: String(it.name ?? ''), quantity: Number(it.quantity ?? 1) }));
+  return {
+    id: String(row.id ?? ''),
+    number: String(row.number ?? ''),
+    customerName: String(row.customerName ?? ''),
+    phone: String(row.phone ?? ''),
+    itemName: String(row.itemName ?? ''),
+    quantity: Number(row.quantity ?? 1),
+    items,
+    deliveryType: row.deliveryType === 'pickup' ? 'pickup' : 'delivery',
+    address: String(row.address ?? ''),
+    notes: String(row.notes ?? ''),
+    status: (row.status ?? 'preparing') as OrderStatus,
+    createdAt: String(row.createdAt ?? ''),
+    updatedAt: String(row.updatedAt ?? ''),
+  };
+}
+
+/** اختبار الاتصال: رابط/مفتاح/دخول/صلاحية موظف. */
+export async function testConnection(cfg: IntegrationConfig): Promise<{ ok: boolean; message: string }> {
+  if (!cfg.url.trim() || !cfg.anonKey.trim()) return { ok: false, message: 'أدخل رابط المشروع والمفتاح العام.' };
+  if (!cfg.email.trim() || !cfg.password.trim()) return { ok: false, message: 'أدخل إيميل الأدمن وكلمة السر.' };
+  try {
+    const db = clientOf(cfg);
+    const { error: signErr } = await db.auth.signInWithPassword({ email: cfg.email.trim(), password: cfg.password });
+    if (signErr) return { ok: false, message: signErr.message };
+    const { error } = await db.rpc('admin_list_external_orders', { p_status: null, p_search: null, p_limit: 1 });
+    if (error) return { ok: false, message: error.message.includes('not-staff') ? 'الحساب ليس موظفاً (staff_members).' : error.message };
+    return { ok: true, message: 'تم الاتصال بنجاح.' };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+/** قائمة الطلبات الخارجية. معطّل = قائمة فارغة بلا اتصال. */
+export async function listOrders(cfg: IntegrationConfig): Promise<Order[]> {
+  if (!integrationReady(cfg)) return [];
+  const db = await ensureSession(cfg);
+  const { data, error } = await db.rpc('admin_list_external_orders', { p_status: null, p_search: null, p_limit: 200 });
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? (data as Array<Record<string, unknown>>).map(normalize) : [];
+}
+
+/** تغيير حالة طلب — يُوضع في الطابور ثم يُرسَل (يعمل offline). */
+export async function setStatus(cfg: IntegrationConfig, number: string, status: OrderStatus): Promise<void> {
+  await enqueue({ id: uuid(), kind: 'status', number, status, created: new Date().toISOString() });
+  await flush(cfg);
+}
+
+/** إنشاء طلب من الفاتورة (اختياري) — يُوضع في الطابور ثم يُرسَل. */
+export async function createOrderForInvoice(cfg: IntegrationConfig, inv: Invoice, customerName: string): Promise<void> {
+  const qty = Math.min(20, Math.max(1, inv.lines.reduce((s, l) => s + l.qty, 0) || 1));
+  const itemName = inv.lines[0]?.nameAr || inv.lines[0]?.nameEn || 'فاتورة';
+  await enqueue({
+    id: uuid(),
+    kind: 'create',
+    number: inv.no,
+    customerName: customerName || 'كاشير',
+    itemName,
+    quantity: qty,
+    created: new Date().toISOString(),
+  });
+  await flush(cfg);
+}
+
+/* ----------------------------------------------------------------- outbox */
+
+async function readOutbox(): Promise<Op[]> {
+  return load<Op[]>(OUTBOX_KEY, []);
+}
+
+async function writeOutbox(ops: Op[]): Promise<void> {
+  await save(OUTBOX_KEY, ops);
+}
+
+async function enqueue(op: Op): Promise<void> {
+  const ops = await readOutbox();
+  ops.push(op);
+  await writeOutbox(ops);
+}
+
+/** يرسل الطابور. عند فشل شبكة يترك الباقي ويحاول لاحقاً. */
+export async function flush(cfg: IntegrationConfig): Promise<void> {
+  if (!integrationReady(cfg)) return;
+  const ops = await readOutbox();
+  if (!ops.length) return;
+  const db = await ensureSession(cfg);
+  const remaining: Op[] = [];
+  for (const op of ops) {
+    try {
+      if (op.kind === 'status' && op.status) {
+        const { error } = await db.rpc('admin_set_external_status', { p_number: op.number, p_status: op.status });
+        if (error) throw error;
+      } else if (op.kind === 'create') {
+        const { error } = await db.from('external_orders').insert({
+          number: op.number,
+          customer_name: op.customerName || 'كاشير',
+          phone: '',
+          item_name: op.itemName || 'فاتورة',
+          quantity: op.quantity ?? 1,
+          delivery_type: 'pickup',
+          status: 'preparing',
+        });
+        if (error && !/duplicate|unique/i.test(error.message)) throw error; // رقم مكرر = idempotent
+      }
+    } catch {
+      remaining.push(op); // فشل شبكة/مؤقت: أبقِه للمحاولة لاحقاً
+    }
+  }
+  await writeOutbox(remaining);
+}
+
+/** تسجيل الخروج ومسح الجلسة (لا يمسح بيانات الربط المحفوظة). */
+export async function signOut(cfg: IntegrationConfig): Promise<void> {
+  try {
+    const db = clientOf(cfg);
+    await db.auth.signOut();
+  } catch {
+    /* تجاهل */
+  }
+}

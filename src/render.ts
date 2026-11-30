@@ -8,6 +8,7 @@ import { viewProducts } from './views/products';
 import { viewAcct } from './views/acct';
 import { viewSettings } from './views/settings';
 import { viewAI } from './views/ai';
+import { viewOrders } from './views/orders';
 import { paintPreview } from './preview';
 
 export function applyLang(lang: 'ar' | 'en'): void {
@@ -23,6 +24,7 @@ const VIEWS: Record<Tab, (s: State) => string> = {
   acct: viewAcct,
   ai: viewAI,
   settings: viewSettings,
+  orders: viewOrders,
 };
 
 export function render(s: State): void {
@@ -35,8 +37,13 @@ export function render(s: State): void {
     acct: t('tab.acct'),
     ai: t('tab.ai'),
     settings: t('tab.settings'),
+    orders: t('tab.orders'),
   };
-  tabs.innerHTML = (Object.keys(names) as Tab[])
+  // تبويب الطلبات يظهر فقط عند تفعيل الربط
+  const order: Tab[] = ['sell', 'products', 'acct', 'ai', 'settings'];
+  if (s.settings.integration.enabled) order.push('orders');
+  if (s.tab === 'orders' && !s.settings.integration.enabled) s.tab = 'sell';
+  tabs.innerHTML = order
     .map((k) => `<button data-tab="${k}" class="${k === s.tab ? 'on' : ''}">${esc(names[k])}</button>`)
     .join('');
   app.innerHTML = VIEWS[s.tab](s);

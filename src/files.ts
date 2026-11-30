@@ -37,11 +37,21 @@ export async function onFileLogo(file: File): Promise<void> {
   toast(t('set.saved'));
 }
 
-/** تصدير كل البيانات كنسخة JSON */
+/** تصدير كل البيانات كنسخة JSON (مع استبعاد بيانات ربط تطبيق الانتظار) */
 export async function doExport(): Promise<void> {
   const { keys } = await Preferences.keys();
   const dump: Record<string, unknown> = {};
-  for (const k of keys) dump[k] = await load<unknown>(k, null);
+  for (const k of keys) {
+    if (k === 'orders:outbox') continue; // لا نُصدّر طابور المزامنة
+    const v = await load<unknown>(k, null);
+    if (k === 'cfg' && v && typeof v === 'object') {
+      // استبعاد بيانات الربط (رابط/مفتاح/إيميل/كلمة سر) من النسخة
+      (v as Record<string, unknown>).integration = {
+        enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false,
+      };
+    }
+    dump[k] = v;
+  }
   const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -51,12 +61,19 @@ export async function doExport(): Promise<void> {
   toast(t('toast.exported'));
 }
 
-/** استيراد نسخة احتياطية */
+/** استيراد نسخة احتياطية (مع الحفاظ على بيانات الربط المحلية) */
 export async function doImport(file: File): Promise<void> {
   try {
     const text = await file.text();
     const dump = JSON.parse(text) as Record<string, unknown>;
-    for (const [k, v] of Object.entries(dump)) await save(k, v);
+    const keepIntegration = state.settings.integration;
+    for (const [k, v] of Object.entries(dump)) {
+      if (k === 'orders:outbox') continue;
+      if (k === 'cfg' && v && typeof v === 'object') {
+        (v as Record<string, unknown>).integration = keepIntegration; // لا نستبدل بيانات الربط
+      }
+      await save(k, v);
+    }
     state.products = migrateProducts(dump.products);
     toast(t('toast.imported'));
     location.reload();
