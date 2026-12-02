@@ -9,6 +9,8 @@ import { viewAcct } from './views/acct';
 import { viewSettings } from './views/settings';
 import { viewAI } from './views/ai';
 import { viewOrders } from './views/orders';
+import { viewOrder } from './views/order';
+import { integrationReady } from './integrations/orders';
 import { paintPreview } from './preview';
 
 export function applyLang(lang: 'ar' | 'en'): void {
@@ -25,6 +27,7 @@ const VIEWS: Record<Tab, (s: State) => string> = {
   ai: viewAI,
   settings: viewSettings,
   orders: viewOrders,
+  order: viewOrder,
 };
 
 export function render(s: State): void {
@@ -38,11 +41,13 @@ export function render(s: State): void {
     ai: t('tab.ai'),
     settings: t('tab.settings'),
     orders: t('tab.orders'),
+    order: t('tab.order'),
   };
-  // تبويب الطلبات يظهر فقط عند تفعيل الربط
+  // تبويب الطلبات عند التفعيل، وصفحة الطلب عند جاهزية الربط
   const order: Tab[] = ['sell', 'products', 'acct', 'ai', 'settings'];
   if (s.settings.integration.enabled) order.push('orders');
-  if (s.tab === 'orders' && !s.settings.integration.enabled) s.tab = 'sell';
+  if (integrationReady(s.settings.integration)) order.push('order');
+  if ((s.tab === 'orders' && !s.settings.integration.enabled) || (s.tab === 'order' && !integrationReady(s.settings.integration))) s.tab = 'sell';
   tabs.innerHTML = order
     .map((k) => `<button data-tab="${k}" class="${k === s.tab ? 'on' : ''}">${esc(names[k])}</button>`)
     .join('');

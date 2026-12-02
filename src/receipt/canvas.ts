@@ -14,6 +14,7 @@ export interface Pen {
   y: number;
   scale: number;
   rtl: boolean;
+  riyal?: HTMLImageElement; // رمز الريال السعودي (يُ رسم بجانب المبالغ)
 }
 
 export function makePen(ctx: Ctx, rtl: boolean, scale: number): Pen {
@@ -93,6 +94,37 @@ export function pairBi(pen: Pen, rightTop: string, rightBottom: string, left: st
   pen.y += totalH + Math.round(6 * pen.scale);
 }
 
+/** صف: نص يمين + مبلغ يسار (رقم) مع رمز الريال السعودي مرسوماً بجانبه. */
+export function pairAmount(pen: Pen, right: string, amountText: string, size = 24, bold = false): void {
+  const { ctx } = pen;
+  const fs = px(size, pen.scale);
+  ctx.textBaseline = 'top';
+  ctx.font = `${bold ? 'bold ' : ''}${fs}px ${pen.rtl ? FONT_AR : FONT_EN}`;
+
+  // النص على اليمين
+  ctx.textAlign = pen.rtl ? 'right' : 'left';
+  ctx.direction = pen.rtl ? 'rtl' : 'ltr';
+  ctx.fillText(right, pen.rtl ? W - PAD : PAD, pen.y);
+
+  // المبلغ (رقم) على اليسار
+  ctx.font = `${bold ? 'bold ' : ''}${fs}px ${FONT_EN}`;
+  ctx.textAlign = pen.rtl ? 'left' : 'right';
+  ctx.direction = 'ltr';
+  const lx = pen.rtl ? PAD : W - PAD;
+  ctx.fillText(amountText, lx, pen.y);
+  const w = ctx.measureText(amountText).width;
+
+  // رمز الريال بجانب الرقم
+  const img = pen.riyal;
+  if (img && img.width > 0) {
+    const gh = Math.round(fs * 0.92);
+    const gw = Math.round(gh * (img.width / img.height));
+    const gx = pen.rtl ? lx + w + 3 : lx - w - gw - 3;
+    ctx.drawImage(img, gx, pen.y + Math.round((fs - gh) / 2), gw, gh);
+  }
+  pen.y += Math.round(fs * 1.5);
+}
+
 /** مستطيل بحدود سوداء ونص وسط بخط كبير عريض (يُستخدم لرقم الطلب). */
 export function boxCenter(pen: Pen, text: string, size: number): void {
   const { ctx } = pen;
@@ -113,6 +145,56 @@ export function boxCenter(pen: Pen, text: string, size: number): void {
   ctx.fillStyle = '#000';
   ctx.fillText(text, W / 2, pen.y + padY);
   pen.y += boxH + Math.round(8 * pen.scale);
+}
+
+/** يرسم الشعار في المنتصف بأكبر حجم ممكن ضمن (maxW×maxH) مع قصّ الهوامش البيضاء/الشفافة. */
+export function drawLogo(pen: Pen, img: HTMLImageElement, maxW: number, maxH: number): void {
+  const { ctx } = pen;
+  const iw = img.width || 1;
+  const ih = img.height || 1;
+  let sx = 0;
+  let sy = 0;
+  let sw = iw;
+  let sh = ih;
+  // قصّ الهوامش: نبحث عن حدود أول/آخر بكسل غير أبيض وغير شفاف
+  try {
+    const tmp = document.createElement('canvas');
+    tmp.width = iw;
+    tmp.height = ih;
+    const tctx = tmp.getContext('2d')!;
+    tctx.drawImage(img, 0, 0);
+    const d = tctx.getImageData(0, 0, iw, ih).data;
+    let minX = iw;
+    let minY = ih;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < ih; y++) {
+      for (let x = 0; x < iw; x++) {
+        const i = (y * iw + x) * 4;
+        const a = d[i + 3];
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (a > 16 && lum < 245) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX >= minX && maxY >= minY) {
+      sx = minX;
+      sy = minY;
+      sw = maxX - minX + 1;
+      sh = maxY - minY + 1;
+    }
+  } catch {
+    /* تعذّر القص (canvas محظور): نعرض الصورة كاملة */
+  }
+  const scale = Math.min(maxW / sw, maxH / sh);
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
+  ctx.drawImage(img, sx, sy, sw, sh, (W - w) / 2, pen.y, w, h);
+  pen.y += h + 8;
 }
 
 export function gap(pen: Pen, n = 10): void {

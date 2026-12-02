@@ -193,7 +193,7 @@ export const DEFAULT_RECEIPT: ReceiptConfig = {
   taxNumber: '',
   address: '',
   logo: '',
-  logoWidth: 260,
+  logoWidth: 380,
   showLogo: true,
   headerNote: '',
   footerNote: '',

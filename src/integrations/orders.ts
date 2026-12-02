@@ -191,3 +191,86 @@ export async function signOut(cfg: IntegrationConfig): Promise<void> {
     /* تجاهل */
   }
 }
+
+/* ============ واجهة العميل (المنيو + الطلب) ============ */
+
+export interface MenuItem {
+  id: string;
+  name: string;
+  imageUrl: string;
+  allergens: string[];
+  price: number; // بالهللات (من المنيو)
+  description: string;
+}
+
+/** قائمة المنيو (للعميل). معطّل = قائمة فارغة. */
+export async function listMenu(cfg: IntegrationConfig): Promise<MenuItem[]> {
+  if (!integrationReady(cfg)) return [];
+  const db = await ensureSession(cfg);
+  const { data, error } = await db.rpc('list_menu', {});
+  if (error) throw new Error(error.message);
+  return Array.isArray(data)
+    ? (data as Array<Record<string, unknown>>).map((m) => ({
+        id: String(m.id ?? ''),
+        name: String(m.name ?? ''),
+        imageUrl: String(m.imageUrl ?? ''),
+        allergens: Array.isArray(m.allergens) ? (m.allergens as unknown[]).map(String) : [],
+        price: Math.round(Number(m.price ?? 0) * 100), // المنيو بالريال → هللات
+        description: String(m.description ?? ''),
+      }))
+    : [];
+}
+
+export interface CustomerOrderInput {
+  name: string;
+  phone: string;
+  items: Array<{ id: string | null; name: string; quantity: number }>;
+  deliveryType: 'pickup' | 'delivery';
+  address?: string;
+}
+
+const SPAM_MS = 10 * 60 * 1000; // 10 دقائق
+
+/** إنشاء طلب العميل مع منع التكرار (نفس الجوال خلال 10 دقائق). */
+export async function createCustomerOrder(cfg: IntegrationConfig, input: CustomerOrderInput): Promise<{ number: string }> {
+  if (!integrationReady(cfg)) throw new Error('الربط غير مفعّل.');
+  const db = await ensureSession(cfg);
+  const phone = input.phone.trim();
+
+  // منع السبام: آخر طلب لنفس الجوال خلال 10 دقائق
+  const { data: recent, error: listErr } = await db.rpc('admin_list_external_orders', {
+    p_status: null,
+    p_search: phone,
+    p_limit: 50,
+  });
+  if (!listErr && Array.isArray(recent)) {
+    const now = Date.now();
+    const tooSoon = (recent as Array<Record<string, unknown>>).some((o) => {
+      if (String(o.phone ?? '') !== phone) return false;
+      const t = new Date(String(o.createdAt ?? '')).getTime();
+      return Number.isFinite(t) && now - t < SPAM_MS;
+    });
+    if (tooSoon) throw new Error('طلبك الأخير قريب جداً — انتظر 10 دقائق قبل طلب جديد.');
+  }
+
+  const first = input.items[0];
+  const extra = input.items.slice(1).map((it) => ({ id: it.id, name: it.name, quantity: it.quantity }));
+  const { data, error } = await db.rpc('create_external_order', {
+    p_customer_name: input.name.trim() || 'عميل',
+    p_phone: phone,
+    p_item_id: first?.id ?? null,
+    p_item_name: first?.name ?? '',
+    p_quantity: first?.quantity ?? 1,
+    p_extra_items: extra,
+    p_delivery_type: input.deliveryType,
+    p_address: input.address ?? null,
+    p_lat: null,
+    p_lng: null,
+    p_maps_url: null,
+    p_notes: null,
+  });
+  if (error) throw new Error(error.message);
+  const r = data as { ok?: boolean; number?: string; reason?: string };
+  if (!r?.ok || !r.number) throw new Error(r?.reason ?? 'تعذّر إنشاء الطلب.');
+  return { number: r.number };
+}

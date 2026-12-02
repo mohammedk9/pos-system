@@ -93,7 +93,7 @@ export function receiptPanel(s: State): string {
 
     <div class="grid2">
       <div><label>${esc(t('set.logo'))} — ${esc(t('common.preview'))}</label>
-        <input type="range" id="r-logoW" min="120" max="420" step="10" value="${r.logoWidth}"></div>
+        <input type="range" id="r-logoW" min="120" max="520" step="10" value="${r.logoWidth}"></div>
       <div class="checks">
         <label class="check"><input type="checkbox" id="r-showlogo" ${r.showLogo ? 'checked' : ''}> ${esc(t('set.logo'))}</label>
         <label class="check"><input type="checkbox" id="r-showqr" ${r.showQR ? 'checked' : ''}> ${esc(t('set.showQR'))}</label>

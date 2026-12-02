@@ -1,7 +1,8 @@
 import { Cart } from './cart';
 import { Expense, Invoice, Product, Settings } from './store';
+import type { MenuItem } from './integrations/orders';
 
-export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings' | 'orders';
+export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings' | 'orders' | 'order';
 export type Period = 'today' | 'week' | 'month';
 export type OrdersStatus = 'off' | 'connecting' | 'online' | 'error';
 
@@ -30,6 +31,8 @@ export interface State {
   month: string; // الشهر المختار للمحاسبة
   monthInvoices: Invoice[];
   monthExpenses: Expense[];
+  orderMenu: MenuItem[];
+  orderCart: Array<{ id: string; name: string; price: number; qty: number }>;
 }
 
 export const state: State = {
@@ -49,7 +52,7 @@ export const state: State = {
       taxNumber: '',
       address: '',
       logo: '',
-      logoWidth: 260,
+      logoWidth: 380,
       showLogo: true,
       headerNote: '',
       footerNote: '',
@@ -93,4 +96,6 @@ export const state: State = {
   month: '',
   monthInvoices: [],
   monthExpenses: [],
+  orderMenu: [],
+  orderCart: [],
 };

@@ -6,17 +6,20 @@ import {
   center,
   centerBlock,
   crop,
+  drawLogo,
   gap,
   hr,
   imageData,
   loadImage,
   makePen,
   pair,
+  pairAmount,
   pairBi,
   boxCenter,
   readyFonts,
 } from './canvas';
 import { drawCode128 } from './barcode';
+import { loadRiyal } from './riyal';
 import QRCode from 'qrcode';
 import type { Invoice, ZatcaConfig } from '../store';
 import { zatcaQr } from '../zatca/qr';
@@ -118,10 +121,9 @@ function orderNoOf(inv: Invoice): string {
   return Number.isFinite(n) ? String(n) : m[1];
 }
 
-/** رمز العملة ومنسّق المبلغ حسب لغة الفاتورة (ر.س | SR) */
-function moneyCur(lang: string) {
-  const cur = lang === 'en' ? 'SR' : 'ر.س';
-  return { cur, amt: (halalas: number) => `${(halalas / 100).toFixed(2)} ${cur}` };
+/** منسّق المبلغ (رقم فقط) — رمز الريال يُ رسم كصورة بجانبه */
+function moneyCur(_lang: string) {
+  return { amt: (halalas: number) => (halalas / 100).toFixed(2) };
 }
 
 /** يرسم الفاتورة على Canvas according to cfg.template — نفس الدالة للمعاينة والطباعة */
@@ -160,10 +162,7 @@ export async function renderReceipt(
   if (cfg.showLogo && cfg.logo) {
     try {
       const img = await loadImage(cfg.logo);
-      const w = Math.min(cfg.logoWidth, W - PAD * 4);
-      const h = Math.round((img.height / img.width) * w);
-      ctx.drawImage(img, (W - w) / 2, pen.y, w, Math.min(h, 320));
-      pen.y += Math.min(h, 320) + 8;
+      drawLogo(pen, img, Math.min(cfg.logoWidth, W - PAD * 2), 360);
     } catch {
       /* شعار تالف: نتجاهله */
     }
@@ -258,6 +257,11 @@ async function renderThermal(
   ctx.direction = rtl ? 'rtl' : 'ltr';
 
   const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  try {
+    pen.riyal = await loadRiyal();
+  } catch {
+    /* فشل تحميل الرمز: نعرض الرقم فقط */
+  }
   const { amt } = moneyCur(cfg.lang);
   const vat = (inv.mode ?? 'none') !== 'none';
   const subtotal = inv.lines.reduce((s, l) => s + l.qty * l.price, 0);
@@ -266,10 +270,7 @@ async function renderThermal(
   if (cfg.showLogo && cfg.logo) {
     try {
       const img = await loadImage(cfg.logo);
-      const w = Math.min(cfg.logoWidth, W - PAD * 4);
-      const h = Math.round((img.height / img.width) * w);
-      ctx.drawImage(img, (W - w) / 2, pen.y, w, Math.min(h, 320));
-      pen.y += Math.min(h, 320) + 8;
+      drawLogo(pen, img, Math.min(cfg.logoWidth, W - PAD * 2), 360);
     } catch {
       /* شعار تالف: نتجاهله */
     }
@@ -296,7 +297,7 @@ async function renderThermal(
   pair(pen, c.products, c.total, 24, true);
   hr(pen, false);
   for (const it of inv.lines) {
-    pair(pen, lineName(cfg, it), amt(it.qty * it.price), 24);
+    pairAmount(pen, lineName(cfg, it), amt(it.qty * it.price), 24);
     pair(pen, `${c.qty} ${it.qty}X (${amt(it.price)})`, '', 18);
     hr(pen, false);
   }
@@ -304,14 +305,14 @@ async function renderThermal(
   // ===== الدفع والمجاميع =====
   hr(pen, true); // خط منقّط
   const payLabel = inv.pay === 'card' ? `${c.card} - Card` : `${c.cash} - Cash`;
-  pair(pen, payLabel, amt(inv.total), 24);
+  pairAmount(pen, payLabel, amt(inv.total), 24);
   hr(pen, false); // خط متصل
-  pair(pen, c.subtotal, amt(subtotal), 24);
+  pairAmount(pen, c.subtotal, amt(subtotal), 24);
   if (inv.discount && inv.discount > 0) {
     const dl = `${cfg.lang === 'en' ? 'Discount' : 'خصم'}${inv.offerName ? ` (${inv.offerName})` : ''}`;
-    pair(pen, dl, `- ${amt(inv.discount)}`, 22);
+    pairAmount(pen, dl, `- ${amt(inv.discount)}`, 22);
   }
-  pair(pen, c.total, amt(inv.total), 32, true);
+  pairAmount(pen, c.total, amt(inv.total), 32, true);
   hr(pen, true); // خط منقّط
 
   // ===== التذييل: QR اختياري ثم باركود Code128 + الرقم =====
@@ -354,6 +355,11 @@ export async function renderCashierReceipt(cfg: ReceiptConfig, inv: Invoice, c: 
   ctx.direction = rtl ? 'rtl' : 'ltr';
 
   const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  try {
+    pen.riyal = await loadRiyal();
+  } catch {
+    /* فشل تحميل الرمز: نعرض الرقم فقط */
+  }
   const { amt } = moneyCur(cfg.lang);
 
   const nameLine = [cfg.storeNameEn, cfg.storeName].filter(Boolean).join(' | ');
@@ -368,7 +374,7 @@ export async function renderCashierReceipt(cfg: ReceiptConfig, inv: Invoice, c: 
   pair(pen, c.products, c.total, 22, true);
   hr(pen, false);
   for (const it of inv.lines) {
-    pair(pen, lineName(cfg, it), amt(it.qty * it.price), 22);
+    pairAmount(pen, lineName(cfg, it), amt(it.qty * it.price), 22);
     pair(pen, `${c.qty} ${it.qty}X (${amt(it.price)})`, '', 16);
     hr(pen, false);
   }
@@ -376,9 +382,9 @@ export async function renderCashierReceipt(cfg: ReceiptConfig, inv: Invoice, c: 
   hr(pen, true);
   if (inv.discount && inv.discount > 0) {
     const dl = `${cfg.lang === 'en' ? 'Discount' : 'خصم'}${inv.offerName ? ` (${inv.offerName})` : ''}`;
-    pair(pen, dl, `- ${amt(inv.discount)}`, 20);
+    pairAmount(pen, dl, `- ${amt(inv.discount)}`, 20);
   }
-  pair(pen, c.total, amt(inv.total), 28, true);
+  pairAmount(pen, c.total, amt(inv.total), 28, true);
 
   return crop(tall, pen.y + 8);
 }

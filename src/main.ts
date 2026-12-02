@@ -23,8 +23,10 @@ import { runAI, saveAI, runOffers, toggleOffer, removeOffer } from './ai-actions
 import { bestOfferForCart } from './offers';
 import {
   createOrderForInvoice,
+  createCustomerOrder,
   flush as flushOrders,
   integrationReady,
+  listMenu,
   listOrders,
   setStatus as setOrderStatus,
   signOut as ordersSignOut,
@@ -473,6 +475,105 @@ async function changeOrderStatus(status: OrderStatus, num: string): Promise<void
   void refreshOrders();
 }
 
+/* ============ صفحة طلب العميل ============ */
+
+async function loadOrderMenu(): Promise<void> {
+  const cfg = state.settings.integration;
+  if (!integrationReady(cfg)) return;
+  try {
+    state.orderMenu = await listMenu(cfg);
+  } catch {
+    state.orderMenu = [];
+  }
+}
+
+function addOrderItem(id: string): void {
+  const m = state.orderMenu.find((x) => x.id === id);
+  if (!m) return;
+  const cart = state.orderCart;
+  const found = cart.find((c) => c.id === id);
+  if (found) found.qty += 1;
+  else cart.push({ id: m.id, name: m.name, price: m.price, qty: 1 });
+  render();
+}
+
+function decOrderItem(id: string): void {
+  const cart = state.orderCart;
+  const found = cart.find((c) => c.id === id);
+  if (!found) return;
+  found.qty -= 1;
+  state.orderCart = cart.filter((c) => c.qty > 0);
+  render();
+}
+
+async function submitOrder(): Promise<void> {
+  const cfg = state.settings.integration;
+  const name = val('o-name');
+  const phone = val('o-phone');
+  const type = (val('o-type') as 'pickup' | 'delivery') || 'pickup';
+  const addr = val('o-addr');
+  if (!phone) return toast(t('order.errPhone'), true);
+  if (!state.orderCart.length) return toast(t('toast.errInput'), true);
+  if (type === 'delivery' && !addr) return toast(t('order.errAddr'), true);
+  try {
+    const r = await createCustomerOrder(cfg, {
+      name,
+      phone,
+      items: state.orderCart.map((c) => ({ id: c.id, name: c.name, quantity: c.qty })),
+      deliveryType: type,
+      address: addr,
+    });
+    state.orderCart = [];
+    toast(`${t('order.ok')} #${r.number}`);
+    render();
+  } catch (e) {
+    toast((e as Error).message, true);
+  }
+}
+
+/** طباعة فاتورة طلب العميل (مدفوعة/غير مدفوعة) */
+async function printOrderInvoice(num: string, paid: boolean): Promise<void> {
+  const cfg = state.settings.integration;
+  try {
+    const orders = await listOrders(cfg);
+    const o = orders.find((x) => x.number === num);
+    if (!o) return;
+    const menu = await listMenu(cfg);
+    const priceOfName = (nm: string) => menu.find((m) => m.name === nm)?.price ?? 0;
+    const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
+    const lines: Line[] = items.map((it, i) => ({
+      id: i + 1,
+      nameAr: it.name,
+      nameEn: it.name,
+      qty: it.quantity,
+      price: priceOfName(it.name),
+      cost: 0,
+    }));
+    const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);
+    const tax = calc(sum, state.settings.vat);
+    const inv: Invoice = {
+      no: o.number,
+      uuid: o.id || o.number,
+      ts: o.createdAt || new Date().toISOString(),
+      lines,
+      pay: 'cash',
+      total: tax.total,
+      net: tax.net,
+      vat: tax.vat,
+      cost: 0,
+      mode: state.settings.vat,
+      zatca: 'none',
+    };
+    const c = copyFor(state.settings.receipt, t);
+    const label = paid ? t('order.paid') : t('order.unpaid');
+    const img = await renderReceipt(state.settings.receipt, inv, c, label, state.settings.zatca);
+    await sendToPrinter(state.settings.ip, state.settings.port, buildJob([imageData(img)]));
+    toast(t('toast.printed'));
+  } catch (e) {
+    toast(`${t('toast.printFail')}: ${(e as Error).message}`, true);
+  }
+}
+
 /* ============ الأحداث ============ */
 
 document.addEventListener('click', async (ev) => {
@@ -488,6 +589,7 @@ document.addEventListener('click', async (ev) => {
       await loadMonths();
       await loadMonthData();
     }
+    if (state.tab === 'order') await loadOrderMenu();
     render();
     return;
   }
@@ -607,6 +709,16 @@ document.addEventListener('click', async (ev) => {
   if (d.intLogout !== undefined) return void (await logoutIntegration());
   if (d.ordersRefresh !== undefined) return void (await refreshOrders());
   if (d.setStatus && d.num) return void (await changeOrderStatus(d.setStatus as OrderStatus, d.num));
+  if (d.printPaid) return void (await printOrderInvoice(d.printPaid, true));
+  if (d.printUnpaid) return void (await printOrderInvoice(d.printUnpaid, false));
+  if (d.oadd) return void addOrderItem(d.oadd);
+  if (d.odec) return void decOrderItem(d.odec);
+  if (d.oclear !== undefined) {
+    state.orderCart = [];
+    render();
+    return;
+  }
+  if (d.osubmit !== undefined) return void (await submitOrder());
 });
 
 document.addEventListener('input', (ev) => {
@@ -654,6 +766,11 @@ document.addEventListener('change', async (ev) => {
     state.settings.lang = el.value === 'en' ? 'en' : 'ar';
     await persistSettings();
     render();
+    return;
+  }
+  if (el.id === 'o-type') {
+    const w = document.getElementById('o-addr-wrap') as HTMLElement | null;
+    if (w) w.style.display = el.value === 'delivery' ? 'block' : 'none';
     return;
   }
   if (el.id.startsWith('r-')) {

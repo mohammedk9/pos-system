@@ -3,32 +3,40 @@
 @import '@fontsource/noto-naskh-arabic/arabic-700.css';
 
 :root {
-  --bg: #f6f4ef;
-  --ink: #1d1b18;
-  --muted: #6b665e;
-  --line: #d9d4c9;
-  --acc: #2b2a27;
-  --acc-ink: #fff;
-  --err: #a3281f;
-  --soft: #efece4;
+  --bg: #f4f1ea;
+  --ink: #20242b;
+  --muted: #7c7566;
+  --line: #e6e0d2;
+  --acc: #1f7a5a;
+  --acc2: #2a9d78;
+  --acc-ink: #ffffff;
+  --err: #c0392b;
+  --soft: #f3efe5;
+  --shadow: 0 8px 22px rgba(31, 42, 55, 0.08);
+  --shadow-sm: 0 2px 8px rgba(31, 42, 55, 0.06);
+  --radius: 14px;
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: linear-gradient(180deg, #f8f6f1 0%, #f1ece1 100%);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', Tahoma, system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
 }
 
 #tabs {
   display: flex;
   gap: 6px;
-  padding: 8px;
-  background: #fff;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -38,14 +46,22 @@ body {
   flex: 1;
   min-width: 74px;
   padding: 11px 8px;
-  border: 1px solid var(--line);
-  background: #fff;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
   font-size: 0.95rem;
-  border-radius: 8px;
+  font-weight: 600;
+  border-radius: 999px;
   font-family: inherit;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-#tabs button.on { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+#tabs button:hover { background: var(--soft); color: var(--ink); }
+#tabs button.on {
+  background: linear-gradient(135deg, var(--acc), var(--acc2));
+  color: var(--acc-ink);
+  box-shadow: 0 4px 12px rgba(31, 122, 90, 0.35);
+}
 
 main { padding: 10px; max-width: 1100px; margin: 0 auto; }
 .cols { display: grid; grid-template-columns: 1fr 360px; gap: 10px; align-items: start; }
@@ -63,10 +79,13 @@ main { padding: 10px; max-width: 1100px; margin: 0 auto; }
   align-items: center;
   gap: 4px;
   font-size: 1.05rem;
-  padding: 10px;
+  padding: 12px;
   text-align: center;
-  transition: transform 0.06s ease, box-shadow 0.15s ease;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.08s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
+.item:hover { box-shadow: var(--shadow); border-color: var(--acc2); transform: translateY(-2px); }
 .item:active { transform: scale(0.97); }
 .item .nm { font-weight: 700; line-height: 1.25; }
 .item i { font-style: normal; font-size: 0.72rem; color: var(--muted); }
@@ -74,13 +93,16 @@ main { padding: 10px; max-width: 1100px; margin: 0 auto; }
 button {
   padding: 11px;
   font-size: 1rem;
-  border: 1px solid var(--acc);
+  border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
-  border-radius: 8px;
+  border-radius: 12px;
   font-family: inherit;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.06s ease;
 }
+button:hover { border-color: var(--acc2); }
+button:active { transform: scale(0.98); }
 .row {
   display: flex;
   justify-content: space-between;
@@ -107,20 +129,22 @@ button {
 
 input, select {
   width: 100%;
-  padding: 10px;
+  padding: 11px;
   font-size: 1rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: #fff;
   color: var(--ink);
   font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+input:focus, select:focus { outline: none; border-color: var(--acc2); box-shadow: 0 0 0 3px rgba(42, 157, 120, 0.18); }
 textarea {
   width: 100%;
-  padding: 10px;
+  padding: 11px;
   font-size: 0.85rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: #fff;
   color: var(--ink);
   font-family: ui-monospace, Consolas, monospace;
@@ -133,9 +157,9 @@ label.check input { width: auto; }
 .checks { display: flex; flex-direction: column; gap: 2px; }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.chip { padding: 6px 12px; font-size: 0.85rem; border-radius: 999px; }
-.chip.on { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
-.badge { background: var(--soft); border-radius: 999px; padding: 1px 9px; font-size: 0.8rem; font-weight: 700; }
+.chip { padding: 6px 14px; font-size: 0.85rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+.chip.on { background: linear-gradient(135deg, var(--acc), var(--acc2)); color: var(--acc-ink); border-color: transparent; }
+.badge { background: var(--soft); border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 700; }
 
 .warn { color: var(--err); font-weight: 700; }
 .muted { color: var(--muted); }
@@ -198,7 +222,7 @@ label.check input { width: auto; }
 .sheet-actions button { flex: 1; }
 
 button:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 3px solid #7a5cff;
+  outline: 3px solid rgba(42, 157, 120, 0.5);
   outline-offset: 2px;
 }
 
@@ -215,12 +239,13 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 #install-bar.show { display: flex; }
 #install-bar div { display: flex; gap: 6px; }
 #install-bar button { padding: 6px 10px; font-size: 0.8rem; }
-button.primary { background: var(--acc); color: var(--acc-ink); font-weight: 700; }
-button.ghost { background: transparent; border-color: var(--line); font-size: 0.85rem; padding: 7px 10px; }
+button.primary { background: linear-gradient(135deg, var(--acc), var(--acc2)); color: var(--acc-ink); font-weight: 700; border-color: transparent; box-shadow: 0 4px 12px rgba(31, 122, 90, 0.3); }
+button.primary:hover { box-shadow: 0 6px 16px rgba(31, 122, 90, 0.4); }
+button.ghost { background: transparent; border-color: var(--line); font-size: 0.85rem; padding: 7px 12px; border-radius: 10px; }
 button:disabled { opacity: 0.55; cursor: progress; }
 
-.panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
-h2 { font-size: 1.05rem; margin: 16px 0 6px; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow-sm); }
+h2 { font-size: 1.1rem; margin: 18px 0 8px; }
 h2:first-child { margin-top: 0; }
 h3 { margin: 0 0 10px; font-size: 1.1rem; }
 
@@ -234,31 +259,35 @@ h3 { margin: 0 0 10px; font-size: 1.1rem; }
 .daybar .stat {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 8px;
+  border-radius: var(--radius);
+  padding: 12px 8px;
   text-align: center;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  box-shadow: var(--shadow-sm);
 }
 .daybar .stat .k { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
-.daybar .stat b { font-size: 1.25rem; line-height: 1.2; }
+.daybar .stat b { font-size: 1.3rem; line-height: 1.2; color: var(--acc); }
 
 /* بطاقات أصناف أوضح وأكبر للمس */
 .item { border: 1px solid var(--line); background: #fff; }
 .item b { color: var(--acc); }
+.menu-thumb { width: 46px; height: 46px; object-fit: cover; border-radius: 10px; margin-bottom: 2px; }
 
 /* مخطط أعمدة قابل للتمرير (ساعات/أيام) */
 .hbwrap { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; align-items: flex-end; }
 .hb { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 40px; }
 .hb-v { font-size: 9px; color: var(--muted); }
-.hb-bar { width: 60%; background: var(--acc); border-radius: 3px 3px 0 0; min-height: 2px; }
+.hb-bar { width: 60%; background: linear-gradient(180deg, var(--acc2), var(--acc)); border-radius: 4px 4px 0 0; min-height: 2px; }
 .hb-l { font-size: 9px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
 
 /* شبكة أيام الشهر (صافي كل يوم) */
 .daygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 8px; }
-.daycard { border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; opacity: .5; }
-.daycard.has { opacity: 1; background: var(--soft); }
+.daycard { border: 1px solid var(--line); border-radius: 10px; padding: 7px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; opacity: .5; background: #fff; }
+.daycard.has { opacity: 1; background: var(--soft); border-color: var(--acc2); box-shadow: var(--shadow-sm); }
 .daycard .d { font-size: 11px; color: var(--muted); }
 .daycard b { font-size: 12px; }
 .daycard i { font-style: normal; font-size: 9px; color: var(--muted); }
+
+.row.total b { color: var(--acc); }
