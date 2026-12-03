@@ -1,7 +1,7 @@
 import { State } from '../state';
 import { Order, OrderStatus } from '../integrations/orders';
 import { t } from '../i18n';
-import { esc } from '../ui/kit';
+import { esc, emptyState } from '../ui/kit';
 
 const STATUS_LABEL: Record<OrderStatus, { ar: string; en: string }> = {
   preparing: { ar: 'قيد التحضير', en: 'Preparing' },
@@ -35,7 +35,7 @@ function orderCard(o: Order, lang: 'ar' | 'en'): string {
     <div class="row" style="border:0;padding:0">
       <span class="nm"><b>#${esc(o.number)} · ${esc(o.customerName)}</b>
         <i>${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}</i></span>
-      <span class="badge">${esc(statusText(o.status, lang))}</span>
+      <span class="badge" role="status" aria-label="${esc(statusText(o.status, lang))}">${esc(statusText(o.status, lang))}</span>
     </div>
     <div class="chips">${itemsHtml}</div>
     ${o.address ? `<p class="muted">📍 ${esc(o.address)}</p>` : ''}
@@ -65,7 +65,7 @@ export function viewOrders(s: State): string {
 
   const list = s.orders.length
     ? s.orders.map((o) => orderCard(o, lang)).join('')
-    : `<p class="muted">${esc(t('orders.empty'))}</p>`;
+    : emptyState('📭', t('orders.empty'));
 
   return `<section class="panel">
     <div class="row" style="border:0">

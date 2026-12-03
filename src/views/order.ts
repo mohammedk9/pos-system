@@ -1,7 +1,7 @@
 import { State } from '../state';
 import { money } from '../store';
 import { t } from '../i18n';
-import { esc } from '../ui/kit';
+import { esc, emptyState } from '../ui/kit';
 import { integrationReady } from '../integrations/orders';
 
 export function viewOrder(s: State): string {
@@ -39,7 +39,7 @@ export function viewOrder(s: State): string {
   return `<div class="cols">
     <section class="grid-wrap">
       <h2>${esc(t('order.menu'))}</h2>
-      <section class="grid">${menu || `<p class="muted">${esc(t('order.empty'))}</p>`}</section>
+      <section class="grid">${menu || emptyState('🍽️', t('order.empty'))}</section>
     </section>
     <section class="panel">
       <h2>${esc(t('order.cart'))} <span class="badge">${cart.reduce((a, c) => a + c.qty, 0)}</span></h2>

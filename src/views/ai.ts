@@ -1,7 +1,7 @@
 import { State } from '../state';
 import { Offer } from '../store';
 import { t } from '../i18n';
-import { esc, hint } from '../ui/kit';
+import { esc, hint, skeleton } from '../ui/kit';
 import { providerOptions } from './settings';
 
 /** وصف مختصر لنوع العرض */
@@ -49,9 +49,11 @@ function offersSection(s: State): string {
 export function viewAI(s: State): string {
   const a = s.settings.ai;
   const needsKey = a.provider !== 'ollama' && a.provider !== 'off';
-  const body = s.aiText
-    ? `<div class="ai-out">${esc(s.aiText).replace(/\n/g, '<br>')}</div>`
-    : `<p class="muted">${esc(t('ai.empty'))}</p>`;
+  const body = s.aiBusy
+    ? `<div class="ai-out">${skeleton(true)}${skeleton()}${skeleton()}${skeleton(true)}${skeleton()}</div>`
+    : s.aiText
+      ? `<div class="ai-out">${esc(s.aiText).replace(/\n/g, '<br>')}</div>`
+      : `<p class="muted">${esc(t('ai.empty'))}</p>`;
 
   return `<section class="panel">
     <h2>${esc(t('ai.title'))}</h2>

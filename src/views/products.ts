@@ -2,7 +2,7 @@ import { State } from '../state';
 import { categories, searchProducts } from '../products';
 import { money } from '../store';
 import { t } from '../i18n';
-import { esc } from '../ui/kit';
+import { esc, emptyState, hint } from '../ui/kit';
 import { productCard } from './sell';
 
 export function viewProducts(s: State): string {
@@ -26,14 +26,14 @@ export function viewProducts(s: State): string {
            </div>`
         : ''
     }
-    ${filtered.map((p) => productCard(p, s.settings.lang)).join('') || `<p class="muted">${esc(t('prod.empty'))}</p>`}
+    ${filtered.map((p) => productCard(p, s.settings.lang)).join('') || emptyState('📦', t('prod.empty'), t('prod.addNew'))}
     <div class="row total"><span>${esc(t('common.total'))}</span><b>${filtered.length}</b></div>
   </section>`;
 }
 
 /** نموذج الصنف داخل Modal — يُستخدم للإضافة والتعديل */
-export function productForm(p?: { id: number; nameAr: string; nameEn: string; price: number; cost: number; category: string; barcode: string; active: boolean }): string {
-  const v = p ?? { id: 0, nameAr: '', nameEn: '', price: 0, cost: 0, category: '', barcode: '', active: true };
+export function productForm(p?: { id: number; nameAr: string; nameEn: string; price: number; cost: number; category: string; barcode: string; active: boolean; stock: number }): string {
+  const v = p ?? { id: 0, nameAr: '', nameEn: '', price: 0, cost: 0, category: '', barcode: '', active: true, stock: 0 };
   const num = (n: number) => (n ? money(n) : '');
   return `<div class="form">
     <label>${esc(t('prod.nameAr'))}</label>
@@ -48,6 +48,9 @@ export function productForm(p?: { id: number; nameAr: string; nameEn: string; pr
       <div><label>${esc(t('prod.category'))}</label><input id="f-cat" value="${esc(v.category)}"></div>
       <div><label>${esc(t('prod.barcode'))}</label><input id="f-bar" value="${esc(v.barcode)}" dir="ltr"></div>
     </div>
+    <label>${esc(t('prod.stock'))}</label>
+    <input id="f-stock" inputmode="numeric" dir="ltr" value="${v.stock ? v.stock : ''}" placeholder="0">
+    ${hint('help.stock')}
     <label class="check"><input type="checkbox" id="f-active" ${v.active ? 'checked' : ''}> ${esc(t('prod.active'))}</label>
   </div>`;
 }

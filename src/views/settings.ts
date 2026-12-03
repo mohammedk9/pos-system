@@ -22,17 +22,18 @@ export const providerOptions = (cur: AIProvider) =>
 
 export function viewSettings(s: State): string {
   const c = s.settings;
-  return `<div class="cols2">
-  <section class="panel">
-    <h2>${esc(t('set.printer'))}</h2>
+  const sec = (title: string, body: string, open = false): string =>
+    `<details class="section"${open ? ' open' : ''}><summary>${esc(title)}</summary><div class="section-body">${body}</div></details>`;
+
+  const printer = `
     <label>${esc(t('set.ip'))}</label>
     <input id="ip" value="${esc(c.ip)}" inputmode="decimal" dir="ltr" placeholder="192.168.1.50">
     ${hint('help.ip')}
     <label>${esc(t('set.port'))}</label>
     <input id="port" value="${c.port}" inputmode="numeric" dir="ltr">
-    ${hint('help.port')}
+    ${hint('help.port')}`;
 
-    <h2>${esc(t('set.vatQ'))}</h2>
+  const vat = `
     <select id="vat">
       ${opt(
         [
@@ -43,22 +44,22 @@ export function viewSettings(s: State): string {
         c.vat,
       )}
     </select>
-    ${hint('help.vat')}
+    ${hint('help.vat')}`;
 
-    <h2>${esc(t('set.counter'))}</h2>
+  const counter = `
     <div class="grid2">
       <div><label>${esc(t('set.prefix'))}</label><input id="prefix" value="${esc(c.prefix)}" dir="ltr"></div>
       <div><label>${esc(t('set.digits'))}</label><input id="digits" value="${c.digits}" inputmode="numeric" dir="ltr"></div>
     </div>
     ${hint('help.prefix')}
     ${hint('help.digits')}
-    <p class="muted">${esc(c.lang === 'en' ? 'Resets to 1 every day at midnight.' : 'يبدأ من 1 تلقائياً كل يوم عند منتصف الليل.')}</p>
+    <p class="muted">${esc(c.lang === 'en' ? 'Resets to 1 every day at midnight.' : 'يبدأ من 1 تلقائياً كل يوم عند منتصف الليل.')}</p>`;
 
-    <h2>${esc(t('set.lang'))}</h2>
+  const lang = `
     <select id="lang">${opt([{ v: 'ar', label: t('set.langAr') }, { v: 'en', label: t('set.langEn') }], c.lang)}</select>
-    ${hint('help.lang')}
+    ${hint('help.lang')}`;
 
-    <h2>${esc(t('zatca.title'))}</h2>
+  const zatca = `
     ${hint('help.zatca')}
     <label>${esc(t('zatca.env'))}</label>
     <select id="z-env">${opt(
@@ -91,9 +92,9 @@ export function viewSettings(s: State): string {
       <button data-zprobe>${esc(t('zatca.probe'))}</button>
       <button data-zqr>${esc(t('zatca.qrPreview'))}</button>
     </div>
-    <p class="muted">${esc(t('zatca.probeHint'))}</p>
+    <p class="muted">${esc(t('zatca.probeHint'))}</p>`;
 
-    <h2>${esc(t('set.integration'))}</h2>
+  const integration = `
     ${hint('help.integration')}
     <label class="check"><input type="checkbox" id="int-enabled" ${c.integration.enabled ? 'checked' : ''}> ${esc(t('set.intEnable'))}</label>
     <label>${esc(t('set.intUrl'))}</label>
@@ -113,17 +114,27 @@ export function viewSettings(s: State): string {
     <div class="actions">
       <button data-int-test>${esc(t('set.intTest'))}</button>
       <button data-int-logout>${esc(t('set.intLogout'))}</button>
-    </div>
+    </div>`;
 
-    <h2>${esc(t('set.data'))}</h2>
+  const data = `
     ${hint('help.data')}
     <div class="actions">
       <button data-export>${esc(t('set.export'))}</button>
       <button data-import>${esc(t('set.import'))}</button>
       <button data-resetday>${esc(t('set.resetDay'))}</button>
     </div>
-    <input type="file" id="file" accept="application/json" hidden>
-  </section>
+    <input type="file" id="file" accept="application/json" hidden>`;
+
+  return `<div class="cols2">
+  <div>
+    ${sec(t('set.printer'), printer, true)}
+    ${sec(t('set.vatQ'), vat)}
+    ${sec(t('set.counter'), counter)}
+    ${sec(t('set.lang'), lang)}
+    ${sec(t('zatca.title'), zatca)}
+    ${sec(t('set.integration'), integration)}
+    ${sec(t('set.data'), data)}
+  </div>
   ${receiptPanel(s)}
   </div>`;
 }

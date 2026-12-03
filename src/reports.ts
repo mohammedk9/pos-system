@@ -98,6 +98,40 @@ export function idleProducts(products: Product[], invoices: Invoice[]): Product[
   return products.filter((p) => p.active && !sold.has(p.id));
 }
 
+/* ============ المخزون ============ */
+
+/** حدّ التنبيه للمخزون المنخفض */
+export const LOW_STOCK = 5;
+
+export interface InventorySummary {
+  products: number; // عدد الأصناف المفعّلة
+  units: number; // إجمالي القطع في المخزون
+  costValue: number; // قيمة المخزون بسعر التكلفة
+  retailValue: number; // القيمة بسعر البيع
+  lowStock: Product[]; // كمية > 0 و<= الحد
+  outStock: Product[]; // كمية = 0 (نفدت)
+}
+
+/** ملخّص المخزون + قوائم المنخفض/المنفد */
+export function inventory(products: Product[]): InventorySummary {
+  const active = products.filter((p) => p.active);
+  let units = 0;
+  let costValue = 0;
+  let retailValue = 0;
+  const lowStock: Product[] = [];
+  const outStock: Product[] = [];
+  for (const p of active) {
+    const q = Math.max(0, p.stock ?? 0);
+    units += q;
+    costValue += q * (p.cost ?? 0);
+    retailValue += q * (p.price ?? 0);
+    if (q === 0) outStock.push(p);
+    else if (q <= LOW_STOCK) lowStock.push(p);
+  }
+  lowStock.sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
+  return { products: active.length, units, costValue, retailValue, lowStock, outStock };
+}
+
 /** فواتير آخر n يوماً */
 export async function recentInvoices(days: number): Promise<Invoice[]> {
   const out: Invoice[] = [];

@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   android: {
     // لا نستخدم service worker داخل التطبيق ( WebView + SW يتعارضان )
-    backgroundColor: '#f6f4ef',
+    backgroundColor: '#f6f7f9',
     allowMixedContent: true, // للوصول إلى Ollama/طابعة على الشبكة المحلية
   },
   plugins: {

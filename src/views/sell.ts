@@ -4,7 +4,7 @@ import { cartQty, cartRows } from '../cart';
 import { calc } from '../vat';
 import { money } from '../store';
 import { t } from '../i18n';
-import { esc } from '../ui/kit';
+import { esc, emptyState } from '../ui/kit';
 
 export function viewSell(s: State): string {
   const { settings, products, cart } = s;
@@ -39,8 +39,10 @@ export function viewSell(s: State): string {
     .map((i) => {
       // uuid هو المعرّف الصحيح؛ نرجع للرقم فقط مع بيانات قديمة تفتقده
       const key = i.uuid || i.no;
+      const st = i.zatca === 'sent' ? '✓' : i.zatca === 'failed' ? '⚠' : i.zatca === 'pending' ? '⏳' : '';
+      const stLabel = i.zatca === 'sent' ? 'ZATCA' : i.zatca === 'failed' ? t('common.error') : i.zatca === 'pending' ? t('common.pending') : '';
       return `<div class="row">
-        <span class="mono">${esc(i.no)}${i.zatca === 'sent' ? ' ✓' : i.zatca === 'failed' ? ' ⚠' : i.zatca === 'pending' ? ' ⏳' : ''}</span>
+        <span class="mono">${esc(i.no)} <span class="badge soft" aria-label="${esc(stLabel)}">${st}</span></span>
         <span class="muted">${money(i.total)}</span>
         <button class="ghost" data-view="${esc(key)}">${esc(t('sell.view'))}</button>
         <button class="ghost" data-reprint="${esc(key)}">${esc(t('sell.reprint'))}</button>
@@ -62,11 +64,11 @@ export function viewSell(s: State): string {
       <div class="searchbar">
         <input id="q" placeholder="${esc(t('prod.searchPh'))}" value="${esc(s.query)}">
       </div>
-      <section class="grid">${items || `<p class="muted">${esc(t('prod.empty'))}</p>`}</section>
+      <section class="grid">${items || emptyState('📦', t('prod.empty'), t('prod.addNew'))}</section>
     </section>
     <section class="panel">
       <h2>${esc(t('sell.order'))} <span class="badge">${cartQty(cart)}</span></h2>
-      ${rows || `<p class="muted">${esc(t('sell.hint'))}</p>`}
+      ${rows || emptyState('🧾', t('sell.order'), t('sell.hint'))}
       ${
         vat === 'add'
           ? `<div class="row"><span>${esc(t('sell.beforeTax'))}</span><b>${money(t2.net)}</b></div>
@@ -80,7 +82,7 @@ export function viewSell(s: State): string {
       </div>
       <button class="ghost" data-clear>${esc(t('sell.clear'))}</button>
       <h2>${esc(t('sell.last'))}</h2>
-      ${recent || `<p class="muted">${esc(t('sell.empty'))}</p>`}
+      ${recent || emptyState('🕒', t('sell.empty'))}
     </section>
   </div>`;
 }

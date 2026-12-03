@@ -156,7 +156,9 @@ export function drawLogo(pen: Pen, img: HTMLImageElement, maxW: number, maxH: nu
   let sy = 0;
   let sw = iw;
   let sh = ih;
-  // قصّ الهوامش: نبحث عن حدود أول/آخر بكسل غير أبيض وغير شفاف
+  // قصّ الهوامش: نبحث عن حدود أول/آخر بكسل "محتوى".
+  // نعتبر لون الزاوية مرجعاً للخلفية، ونقصّ أي خلفية موحّدة فاتحة (أبيض/كريمي/رمادي)
+  // مهما كان لونها، حتى لا تبقى مساحة فارغة فوق/حول الشعار.
   try {
     const tmp = document.createElement('canvas');
     tmp.width = iw;
@@ -164,6 +166,17 @@ export function drawLogo(pen: Pen, img: HTMLImageElement, maxW: number, maxH: nu
     const tctx = tmp.getContext('2d')!;
     tctx.drawImage(img, 0, 0);
     const d = tctx.getImageData(0, 0, iw, ih).data;
+
+    // مرجع لون الخلفية = متوسط زوايا الصورة الأربع
+    const corner = (x: number, y: number) => {
+      const i = (y * iw + x) * 4;
+      return [d[i], d[i + 1], d[i + 2]];
+    };
+    const cs = [corner(0, 0), corner(iw - 1, 0), corner(0, ih - 1), corner(iw - 1, ih - 1)];
+    const bg = [0, 1, 2].map((k) => Math.round(cs.reduce((s, c) => s + c[k], 0) / cs.length));
+    const bgLum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2];
+    const lightBg = bgLum >= 200; // خلفية فاتحة: نقصّ لونها الموحّد
+
     let minX = iw;
     let minY = ih;
     let maxX = -1;
@@ -173,7 +186,16 @@ export function drawLogo(pen: Pen, img: HTMLImageElement, maxW: number, maxH: nu
         const i = (y * iw + x) * 4;
         const a = d[i + 3];
         const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        if (a > 16 && lum < 245) {
+        let content: boolean;
+        if (lightBg) {
+          // مسافة اللون عن لون الخلفية المرجعي
+          const dist = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]);
+          content = a > 16 && (dist > 30 || lum < 235);
+        } else {
+          // خلفية داكنة/ملوّنة: نقصّ الأبيض فقط للحفاظ على الشعار الملوّن
+          content = a > 16 && lum < 250;
+        }
+        if (content) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (y < minY) minY = y;

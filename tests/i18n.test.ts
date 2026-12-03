@@ -28,6 +28,7 @@ describe('migrateProducts (v1 → v2)', () => {
       category: '',
       barcode: '',
       active: true,
+      stock: 0,
     });
   });
 

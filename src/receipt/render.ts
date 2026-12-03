@@ -158,6 +158,7 @@ export async function renderReceipt(
     ctx.fillRect(0, 0, W, Math.round(8 * cfg.fontScale));
     gap(pen, 14);
   }
+  if (tpl !== 'modern') gap(pen, 8); // فاصل أبيض بسيط فوق الشعار
 
   if (cfg.showLogo && cfg.logo) {
     try {
@@ -267,6 +268,7 @@ async function renderThermal(
   const subtotal = inv.lines.reduce((s, l) => s + l.qty * l.price, 0);
 
   // ===== الترويسة (توسيط كامل) =====
+  gap(pen, 8); // فاصل أبيض بسيط فوق الشعار
   if (cfg.showLogo && cfg.logo) {
     try {
       const img = await loadImage(cfg.logo);

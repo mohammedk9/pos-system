@@ -3,6 +3,14 @@ import { t } from '../i18n';
 /** نص توضيحي صغير أسفل الحقل */
 export const hint = (key: string): string => `<p class="hint">${esc(t(key))}</p>`;
 
+/** حالة فارغة أنيقة: أيقونة + عنوان + وصف */
+export function emptyState(ico: string, title: string, desc = ''): string {
+  return `<div class="empty"><span class="ico">${esc(ico)}</span><b>${esc(title)}</b>${desc ? `<span>${esc(desc)}</span>` : ''}</div>`;
+}
+
+/** هيكل تحميل (شريط لامع) */
+export const skeleton = (lg = false): string => `<div class="skeleton${lg ? ' lg' : ''}"></div>`;
+
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -67,7 +75,7 @@ export function hBarChart(items: { label: string; value: number }[], height = 12
   const cols = items
     .map((it) => {
       const h = Math.max(2, Math.round((it.value / max) * (height - 30)));
-      return `<div class="hb"><span class="hb-v">${it.value}</span><div class="hb-bar" style="height:${h}px"></div><span class="hb-l">${esc(it.label)}</span></div>`;
+      return `<div class="hb" title="${esc(it.label)}: ${it.value}"><span class="hb-v">${it.value}</span><div class="hb-bar" style="height:${h}px"></div><span class="hb-l">${esc(it.label)}</span></div>`;
     })
     .join('');
   return `<div class="hbwrap">${cols}</div>`;
@@ -82,9 +90,9 @@ export function barChart(items: { label: string; value: number }[], height = 120
       const h = Math.round((it.value / max) * (height - 24));
       const x = i * barW + barW * 0.15;
       const w = barW * 0.7;
-      return `<rect x="${x.toFixed(2)}%" y="${height - h}" width="${w.toFixed(2)}%" height="${h}" fill="var(--acc)" rx="2"></rect>
+      return `<rect x="${x.toFixed(2)}%" y="${height - h}" width="${w.toFixed(2)}%" height="${h}" fill="var(--acc)" rx="2"><title>${esc(it.label)}: ${it.value}</title></rect>
       <text x="${(x + w / 2).toFixed(2)}%" y="${height - 4}" font-size="9" text-anchor="middle" fill="var(--muted)">${esc(it.label.slice(0, 8))}</text>`;
     })
     .join('');
-  return `<svg viewBox="0 0 100 ${height}" preserveAspectRatio="none" style="width:100%;height:${height}px;background:#faf8f3;border-radius:6px">${bars}</svg>`;
+  return `<svg viewBox="0 0 100 ${height}" preserveAspectRatio="none" style="width:100%;height:${height}px;background:var(--surface-2);border-radius:8px">${bars}</svg>`;
 }

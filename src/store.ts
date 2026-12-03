@@ -17,6 +17,7 @@ export interface Product {
   category: string;
   barcode: string;
   active: boolean; // false = مؤرشف (لا يظهر في البيع)
+  stock: number; // كمية المخزون الحالية (0 = غير متتبَّع/نفدت)
 }
 
 export interface Line {
@@ -283,6 +284,7 @@ export function migrateProducts(raw: unknown): Product[] {
       category: String(p.category ?? ''),
       barcode: String(p.barcode ?? ''),
       active: p.active !== false,
+      stock: Math.max(0, Number(p.stock ?? 0)),
     } satisfies Product;
   });
 }

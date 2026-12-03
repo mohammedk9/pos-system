@@ -261,6 +261,7 @@ function openProduct(id?: number): void {
         cost: toHalalas(val('f-cost')),
         category: val('f-cat'),
         barcode: val('f-bar'),
+        stock: Math.max(0, parseInt(val('f-stock'), 10) || 0),
         active: (document.getElementById('f-active') as HTMLInputElement).checked,
       });
       state.products = next;

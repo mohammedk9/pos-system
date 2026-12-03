@@ -1,8 +1,8 @@
 import { State } from '../state';
 import { money } from '../store';
 import { t } from '../i18n';
-import { esc, hBarChart } from '../ui/kit';
-import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown } from '../reports';
+import { esc, hBarChart, emptyState } from '../ui/kit';
+import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory } from '../reports';
 
 export function viewAcct(s: State): string {
   const src = s.period === 'today' ? s.invoices : s.periodInvoices;
@@ -62,106 +62,170 @@ export function viewAcct(s: State): string {
   const row = (label: string, value: string, cls = '') =>
     `<div class="row ${cls}"><span>${esc(label)}</span><b>${value}</b></div>`;
 
-  const topRows = top
-    .slice(0, 6)
-    .map(
-      (r) => `<div class="row">
-        <span class="nm">${esc(s.settings.lang === 'en' ? r.nameEn || r.nameAr : r.nameAr || r.nameEn)}</span>
-        <span class="muted">${esc(t('acct.qtySold'))} ${r.qty}</span>
-        <b>${money(s.rankKey === 'profit' ? r.profit : r.revenue)}</b>
-      </div>`,
-    )
-    .join('');
+  const kpi = (label: string, value: string, cls = ''): string =>
+    `<div class="kpi ${cls}"><span class="k">${esc(label)}</span><b>${value}</b></div>`;
 
-  const lowRows = low
-    .map(
-      (r) => `<div class="row">
-        <span class="nm">${esc(s.settings.lang === 'en' ? r.nameEn || r.nameAr : r.nameAr || r.nameEn)}</span>
-        <span class="muted">${r.qty}</span><b>${money(r.revenue)}</b>
-      </div>`,
-    )
-    .join('');
+  const pnm = (p: { nameAr: string; nameEn: string }): string =>
+    lang === 'en' ? p.nameEn || p.nameAr : p.nameAr || p.nameEn;
+
+  // صفوف الأكثر/الأقل مبيعاً مع شريط نسبي
+  const rankRows = (rows: typeof top, value: (r: (typeof top)[number]) => number): string => {
+    const maxVal = Math.max(1, ...rows.map(value));
+    return rows
+      .map((r) => {
+        const v = value(r);
+        const w = Math.max(4, Math.round((v / maxVal) * 100));
+        return `<div class="rank-row">
+          <div class="rank-top"><span class="nm">${esc(pnm(r))}</span><b>${money(v)}</b></div>
+          <div class="rank-bar"><span style="width:${w}%"></span></div>
+          <span class="rank-meta">${esc(t('acct.qtySold'))} ${r.qty}</span>
+        </div>`;
+      })
+      .join('');
+  };
+
+  const topRows = rankRows(top.slice(0, 6), (r) => (s.rankKey === 'profit' ? r.profit : r.revenue));
+  const lowRows = rankRows(low, (r) => r.revenue);
+
+  // ===== المخزون =====
+  const inv = inventory(s.products);
+  const invKpis = `<div class="kpi-grid">
+    ${kpi(t('inv.count'), String(inv.products))}
+    ${kpi(t('inv.units'), String(inv.units))}
+    ${kpi(t('inv.costValue'), money(inv.costValue))}
+    ${kpi(t('inv.retailValue'), money(inv.retailValue))}
+  </div>`;
+  const invItems = (items: typeof inv.lowStock, tag: string, cls: string): string =>
+    items
+      .slice(0, 8)
+      .map(
+        (p) => `<div class="row">
+          <span class="nm">${esc(pnm(p))}</span>
+          <span class="pill ${cls}">${esc(tag)}</span>
+          <b>${p.stock ?? 0}</b>
+        </div>`,
+      )
+      .join('');
+  const invLowRows = invItems(inv.lowStock, t('inv.lowTag'), 'low');
+  const invOutRows = invItems(inv.outStock, t('inv.outTag'), 'out');
+  const invNote =
+    inv.products === 0
+      ? emptyState('📦', t('inv.empty'))
+      : inv.lowStock.length === 0 && inv.outStock.length === 0
+        ? `<p class="muted">${esc(t('inv.ok'))} ✓</p>`
+        : '';
 
   const periodLabel =
-    s.period === 'today' ? t('common.today') : s.period === 'week' ? t('common.week') : t('common.month');
+    s.period === 'today' ? t('common.today') : s.period === 'week' ? t('common.week') : s.period === 'month';
+  const periodSub = s.period === 'today' ? '' : ` · ${src.length} ${t('acct.count')}`;
   const expensesNote =
     s.period === 'today' ? '' : `<p class="muted">${esc(s.settings.lang === 'en' ? 'Expenses shown for today only.' : 'المصروفات معروضة لليوم فقط.')}</p>`;
 
-  return `<section class="panel">
-    <h2>${esc(t('acct.title'))} <span class="badge soft mono">${esc(s.day)}</span></h2>
-    <p class="muted">${esc(periodLabel)}${s.period === 'today' ? '' : ` · ${src.length} ${esc(t('acct.count'))}`}</p>
-    ${row(t('acct.count'), String(T.count))}
-    ${row(t('acct.cash'), money(T.cash))}
-    ${row(t('acct.card'), money(T.card))}
-    ${row(t('acct.sales'), money(T.sales), 'total')}
-    ${T.vat > 0 ? row(t('acct.vat'), money(T.vat)) : ''}
-    ${row(t('acct.avg'), money(T.avg))}
-    <h2>${esc(t('acct.cogs'))}</h2>
-    ${row(t('acct.cogs'), money(T.cogs))}
-    ${row(t('acct.gross'), money(T.gross), 'total')}
-    ${row(t('acct.exp'), money(T.expenses))}
-    ${expensesNote}
-    ${row(t('acct.net'), money(T.profit), T.profit < 0 ? 'total neg' : 'total')}
+  return `<div class="report">
+    <section class="panel report-hero">
+      <div class="section-head">
+        <h2>${esc(t('rep.daily'))} <span class="badge soft mono">${esc(s.day)}</span></h2>
+        <span class="muted">${esc(periodLabel + periodSub)}</span>
+      </div>
+      <div class="kpi-grid">
+        ${kpi(t('rep.kpiSales'), money(T.sales), 'accent')}
+        ${kpi(t('rep.kpiCount'), String(T.count))}
+        ${kpi(t('rep.kpiAvg'), money(T.avg))}
+        ${kpi(t('rep.kpiNet'), money(T.profit), T.profit < 0 ? 'neg' : 'ok')}
+      </div>
+      <div class="kpi-grid sub">
+        ${row(t('acct.cash'), money(T.cash))}
+        ${row(t('acct.card'), money(T.card))}
+        ${T.vat > 0 ? row(t('acct.vat'), money(T.vat)) : ''}
+        ${row(t('acct.cogs'), money(T.cogs))}
+        ${row(t('acct.gross'), money(T.gross), 'total')}
+        ${row(t('acct.exp'), money(T.expenses))}
+      </div>
+      ${expensesNote}
+    </section>
 
-    <h2>${esc(t('acct.top'))}</h2>
-    <div class="chips">
-      <button class="chip ${s.rankKey === 'qty' ? 'on' : ''}" data-rank="qty">${esc(t('acct.qtySold'))}</button>
-      <button class="chip ${s.rankKey === 'profit' ? 'on' : ''}" data-rank="profit">${esc(t('acct.profit'))}</button>
-      <button class="chip ${s.period === 'today' ? 'on' : ''}" data-period="today">${esc(t('common.today'))}</button>
-      <button class="chip ${s.period === 'week' ? 'on' : ''}" data-period="week">${esc(t('common.week'))}</button>
-      <button class="chip ${s.period === 'month' ? 'on' : ''}" data-period="month">${esc(t('common.month'))}</button>
-    </div>
-    ${hBarChart(top.slice(0, 6).map((r) => ({ label: lang === 'en' ? r.nameEn || r.nameAr : r.nameAr || r.nameEn, value: s.rankKey === 'profit' ? r.profit : r.revenue })))}
-    ${topRows || `<p class="muted">${esc(t('acct.topEmpty'))}</p>`}
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('inv.title'))}</h2><span class="badge soft">${esc(t('rep.overview'))}</span></div>
+      ${invKpis}
+      ${invNote}
+      ${invLowRows ? `<h3 class="mini">${esc(t('inv.low'))}</h3>${invLowRows}` : ''}
+      ${invOutRows ? `<h3 class="mini">${esc(t('inv.out'))}</h3>${invOutRows}` : ''}
+    </section>
 
-    <h2>${esc(t('analytics.title'))}</h2>
-    <p class="muted">${esc(t('analytics.peak'))}: <b>${esc(peakText)}</b></p>
-    <label>${esc(t('analytics.hours'))}</label>
-    ${hourChart}
-    <label>${esc(t('analytics.week'))}</label>
-    ${weekChart}
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('acct.top'))}</h2></div>
+      <div class="chips">
+        <button class="chip ${s.rankKey === 'qty' ? 'on' : ''}" data-rank="qty">${esc(t('acct.qtySold'))}</button>
+        <button class="chip ${s.rankKey === 'profit' ? 'on' : ''}" data-rank="profit">${esc(t('acct.profit'))}</button>
+        <button class="chip ${s.period === 'today' ? 'on' : ''}" data-period="today">${esc(t('common.today'))}</button>
+        <button class="chip ${s.period === 'week' ? 'on' : ''}" data-period="week">${esc(t('common.week'))}</button>
+        <button class="chip ${s.period === 'month' ? 'on' : ''}" data-period="month">${esc(t('common.month'))}</button>
+      </div>
+      ${topRows || emptyState('📊', t('acct.topEmpty'))}
+    </section>
 
-    <h2>${esc(t('acct.least'))}</h2>
-    ${lowRows || `<p class="muted">${esc(t('acct.topEmpty'))}</p>`}
-    ${
-      idle.length
-        ? `<p class="muted">${esc(s.settings.lang === 'en' ? 'No sales today:' : 'لم تُبع اليوم:')} ${esc(
-            idle
-              .slice(0, 8)
-              .map((p) => (s.settings.lang === 'en' ? p.nameEn || p.nameAr : p.nameAr || p.nameEn))
-              .join('، '),
-          )}</p>`
-        : ''
-    }
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('analytics.title'))}</h2></div>
+      <p class="muted">${esc(t('analytics.peak'))}: <b>${esc(peakText)}</b></p>
+      <label>${esc(t('analytics.hours'))}</label>
+      ${hourChart}
+      <label>${esc(t('analytics.week'))}</label>
+      ${weekChart}
+    </section>
 
-    <h2>${esc(t('acct.yearSales'))}</h2>
-    ${row(t('acct.yearSales'), money(y))}
-    ${row(t('acct.vatLimit'), `${pct.toFixed(1)}%`)}
-    ${y >= 30000000 ? `<p class="warn">${esc(t('acct.nearLimit'))}</p>` : ''}
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('acct.least'))}</h2></div>
+      ${lowRows || emptyState('📉', t('acct.topEmpty'))}
+      ${
+        idle.length
+          ? `<p class="muted">${esc(s.settings.lang === 'en' ? 'No sales today:' : 'لم تُبع اليوم:')} ${esc(
+              idle
+                .slice(0, 8)
+                .map((p) => (s.settings.lang === 'en' ? p.nameEn || p.nameAr : p.nameAr || p.nameEn))
+                .join('، '),
+            )}</p>`
+          : ''
+      }
+    </section>
 
-    <h2>${esc(t('acct.month'))} · ${esc(monthLabel)}</h2>
-    ${monthChips ? `<div class="chips">${monthChips}</div>` : `<p class="muted">${esc(t('acct.noMonth'))}</p>`}
-    ${row(t('acct.sales'), money(MT.sales))}
-    ${row(t('acct.cogs'), money(MT.cogs))}
-    ${row(t('acct.exp'), money(MT.expenses))}
-    ${row(t('acct.totalCosts'), money(MT.cogs + MT.expenses))}
-    ${row(t('acct.gross'), money(MT.gross), 'total')}
-    ${row(t('acct.net'), money(MT.profit), MT.profit < 0 ? 'total neg' : 'total')}
-    <h3>${esc(t('acct.daily'))}</h3>
-    ${monthChart}
-    <div class="daygrid">${monthGrid}</div>
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('acct.yearSales'))}</h2></div>
+      ${row(t('acct.yearSales'), money(y))}
+      ${row(t('acct.vatLimit'), `${pct.toFixed(1)}%`)}
+      ${y >= 30000000 ? `<p class="warn">${esc(t('acct.nearLimit'))}</p>` : ''}
+    </section>
 
-    <h2>${esc(t('acct.addExp'))}</h2>
-    <div class="toolbar">
-      <input id="en" placeholder="${esc(t('common.note'))}">
-      <input id="ea" inputmode="decimal" dir="ltr" placeholder="${esc(t('common.amount'))}">
-      <button class="primary" data-adde>${esc(t('common.add'))}</button>
-    </div>
-    ${s.expenses
-      .map(
-        (e) => `<div class="row"><span class="nm">${esc(e.note)}</span><b>${money(e.amount)}</b>
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('rep.monthly'))} · ${esc(monthLabel)}</h2></div>
+      ${monthChips ? `<div class="chips">${monthChips}</div>` : `<p class="muted">${esc(t('acct.noMonth'))}</p>`}
+      <div class="kpi-grid">
+        ${kpi(t('rep.kpiSales'), money(MT.sales), 'accent')}
+        ${kpi(t('acct.gross'), money(MT.gross))}
+        ${kpi(t('acct.exp'), money(MT.expenses))}
+        ${kpi(t('rep.kpiNet'), money(MT.profit), MT.profit < 0 ? 'neg' : 'ok')}
+      </div>
+      <div class="kpi-grid sub">
+        ${row(t('acct.cogs'), money(MT.cogs))}
+        ${row(t('acct.totalCosts'), money(MT.cogs + MT.expenses))}
+      </div>
+      <h3 class="mini">${esc(t('acct.daily'))}</h3>
+      ${monthChart}
+      <div class="daygrid">${monthGrid}</div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('acct.addExp'))}</h2></div>
+      <div class="toolbar">
+        <input id="en" placeholder="${esc(t('common.note'))}">
+        <input id="ea" inputmode="decimal" dir="ltr" placeholder="${esc(t('common.amount'))}">
+        <button class="primary" data-adde>${esc(t('common.add'))}</button>
+      </div>
+      ${s.expenses
+        .map(
+          (e) => `<div class="row"><span class="nm">${esc(e.note)}</span><b>${money(e.amount)}</b>
       <button class="ghost" data-dele="${e.id}">${esc(t('common.delete'))}</button></div>`,
-      )
-      .join('') || `<p class="muted">${esc(t('acct.expEmpty'))}</p>`}
-  </section>`;
+        )
+        .join('') || emptyState('🧾', t('acct.expEmpty'))}
+    </section>
+  </div>`;
 }
