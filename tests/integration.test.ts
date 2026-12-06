@@ -12,10 +12,10 @@ vi.mock('@capacitor/preferences', () => ({
 import type { IntegrationConfig } from '../src/store';
 
 const disabled: IntegrationConfig = {
-  enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false,
+  enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true,
 };
 const enabledIncomplete: IntegrationConfig = {
-  enabled: true, url: 'https://x.supabase.co', anonKey: 'k', email: '', password: '', pollSeconds: 7, createOnInvoice: false,
+  enabled: true, url: 'https://x.supabase.co', anonKey: 'k', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true,
 };
 
 beforeEach(() => mem.clear());
@@ -30,6 +30,26 @@ describe('waiting-app integration', () => {
   it('returns no orders and does not connect when disabled', async () => {
     const { listOrders } = await import('../src/integrations/orders');
     await expect(listOrders(disabled)).resolves.toEqual([]);
+  });
+
+  it('detects orders newer than the last seen timestamp', async () => {
+    const { ordersAfter } = await import('../src/integrations/orders');
+    const mk = (createdAt: string) => ({
+      id: createdAt, number: createdAt, customerName: '', phone: '', itemName: '', quantity: 1,
+      items: [], deliveryType: 'delivery' as const, address: '', notes: '', status: 'preparing' as const,
+      createdAt, updatedAt: createdAt,
+    });
+    const list = [mk('2026-11-29T10:00:00Z'), mk('2026-11-29T11:00:00Z')];
+    expect(ordersAfter(list, '2026-11-29T10:30:00Z')).toHaveLength(1);
+    expect(ordersAfter(list, '')).toHaveLength(2);
+    expect(ordersAfter(list, '2026-11-29T12:00:00Z')).toHaveLength(0);
+  });
+
+  it('tracks staff acceptance per order number', async () => {
+    const { isAccepted } = await import('../src/integrations/orders');
+    expect(isAccepted([], 'A1')).toBe(false);
+    expect(isAccepted(['A1'], 'A1')).toBe(true);
+    expect(isAccepted(['A1'], 'A2')).toBe(false);
   });
 
   it('queues status change offline without sending (disabled)', async () => {

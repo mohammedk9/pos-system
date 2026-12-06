@@ -47,7 +47,7 @@ export async function doExport(): Promise<void> {
     if (k === 'cfg' && v && typeof v === 'object') {
       // استبعاد بيانات الربط (رابط/مفتاح/إيميل/كلمة سر) من النسخة
       (v as Record<string, unknown>).integration = {
-        enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false,
+        enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true,
       };
     }
     dump[k] = v;

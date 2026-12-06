@@ -2,7 +2,7 @@ import { Cart } from './cart';
 import { Expense, Invoice, Product, Settings } from './store';
 import type { MenuItem } from './integrations/orders';
 
-export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings' | 'orders' | 'order';
+export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings' | 'orders' | 'incoming' | 'order';
 export type Period = 'today' | 'week' | 'month';
 export type OrdersStatus = 'off' | 'connecting' | 'online' | 'error';
 
@@ -20,6 +20,10 @@ export interface State {
   aiError: string;
   query: string; // بحث الأصناف
   cat: string; // قسم محدد
+  /** ترتيب شاشة المنتجات */
+  prodSort: 'name' | 'price-asc' | 'price-desc' | 'stock' | 'margin';
+  /** فلترة شاشة المنتجات */
+  prodFilter: 'all' | 'active' | 'archived' | 'low';
   period: Period; // فترة التقارير
   rankKey: 'qty' | 'profit';
   tab: Tab;
@@ -27,12 +31,29 @@ export interface State {
   orders: import('./integrations/orders').Order[];
   ordersStatus: OrdersStatus;
   ordersError: string;
+  /** طلبات جديدة لم تُشاهَد بعد (بادج تبويب الطلبات الواردة) */
+  ordersNew: number;
+  /** أحدث طلب استُلم (لاكتشاف الجديد) */
+  ordersSeenAt: string;
+  /** أرقام الطلبات التي قبلها الموظف محلياً (القرار يدوي لكل طلب) */
+  acceptedOrders: string[];
   months: string[]; // الأشهر التي بها بيانات YYYY-MM
   month: string; // الشهر المختار للمحاسبة
   monthInvoices: Invoice[];
   monthExpenses: Expense[];
   orderMenu: MenuItem[];
   orderCart: Array<{ id: string; name: string; price: number; qty: number }>;
+  /** جارٍ إتمام عملية بيع (قفل يمنع الدفع المزدوج) */
+  busy: boolean;
+  /** مجموعات الفترة السابقة للمقارنة (أمس / الأسبوع الماضي / الشهر الماضي) */
+  prevInvoices: Invoice[];
+  /** بحث/فلترة سجل الفواتير في المحاسبة */
+  invQuery: string;
+  invFilter: 'all' | 'failed';
+  /** آخر فاتورة قابلة للتراجع (Undo) قبل أي نقرة جديدة */
+  lastInvoice?: Invoice;
+  /** آخر سلة قبل الدفع — لاستعادة التراجع */
+  lastCart?: Cart;
 }
 
 export const state: State = {
@@ -71,7 +92,8 @@ export const state: State = {
     ai: { provider: 'off', endpoint: 'http://localhost:11434', model: 'llama3.2', key: '', temperature: 0.4 },
     zatca: { env: 'off', csid: '', privateKey: '', otp: '', sellerUuid: '', sellerName: '', vatNumber: '' },
     offers: [],
-    integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false },
+    integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true },
+    stock: { track: true, allowOversell: false, lowAt: 5 },
   },
   products: [],
   cart: new Map(),
@@ -85,6 +107,8 @@ export const state: State = {
   aiError: '',
   query: '',
   cat: '',
+  prodSort: 'name',
+  prodFilter: 'all',
   period: 'today',
   rankKey: 'qty',
   tab: 'sell',
@@ -92,10 +116,17 @@ export const state: State = {
   orders: [],
   ordersStatus: 'off',
   ordersError: '',
+  ordersNew: 0,
+  ordersSeenAt: '',
+  acceptedOrders: [],
   months: [],
   month: '',
   monthInvoices: [],
   monthExpenses: [],
   orderMenu: [],
   orderCart: [],
+  busy: false,
+  prevInvoices: [],
+  invQuery: '',
+  invFilter: 'all',
 };

@@ -38,6 +38,87 @@ export function searchProducts(list: Product[], q: string): Product[] {
 export const categories = (list: Product[]) =>
   [...new Set(list.map((p) => p.category.trim()).filter(Boolean))];
 
+/** ترتيب الأصناف لشاشة المنتجات */
+export type ProductSort = 'name' | 'price-asc' | 'price-desc' | 'stock' | 'margin';
+export type ProductFilter = 'all' | 'active' | 'archived' | 'low';
+
+export function sortProducts(list: Product[], sort: ProductSort, lang: 'ar' | 'en' = 'ar'): Product[] {
+  const arr = [...list];
+  const nm = (p: Product) => (lang === 'en' ? p.nameEn || p.nameAr : p.nameAr || p.nameEn).trim();
+  const margin = (p: Product) => (p.price ? (p.price - p.cost) / p.price : 0);
+  arr.sort((a, b) => {
+    switch (sort) {
+      case 'price-asc': return a.price - b.price;
+      case 'price-desc': return b.price - a.price;
+      case 'stock': return (a.stock ?? 0) - (b.stock ?? 0);
+      case 'margin': return margin(b) - margin(a);
+      default: return nm(a).localeCompare(nm(b), lang === 'en' ? 'en' : 'ar');
+    }
+  });
+  return arr;
+}
+
+export function filterProducts(list: Product[], filter: ProductFilter, lowAt: number): Product[] {
+  switch (filter) {
+    case 'active': return list.filter((p) => p.active);
+    case 'archived': return list.filter((p) => !p.active);
+    case 'low': return list.filter((p) => p.active && (p.stock ?? 0) > 0 && (p.stock ?? 0) <= lowAt);
+    default: return list;
+  }
+}
+
+/** لون ثابت للقسم (نقطة ملوّنة في البطاقة) — بتجزئة بسيطة للاسم */
+export function categoryColor(cat: string): string {
+  const palette = ['#4f46e5', '#0ea5e9', '#16a34a', '#d97706', '#db2777', '#0891b2', '#7c3aed', '#65a30d'];
+  let h = 0;
+  for (let i = 0; i < cat.length; i++) h = (h * 31 + cat.charCodeAt(i)) >>> 0;
+  return palette[h % palette.length];
+}
+
+/** هل الصنف متتبَّع المخزون؟ (كمية أكبر من صفر) */
+export const isTracked = (p: Product | undefined | null): boolean => !!p && (p.stock ?? 0) > 0;
+
+/** المتاح للبيع من صنف: الكمية الحالية إن كان متتبعاً، وإلا لا نهائي */
+export const availableOf = (p: Product | undefined | null): number => (p && isTracked(p) ? (p.stock ?? 0) : Number.POSITIVE_INFINITY);
+
+/**
+ * التحقق من توفر السلة قبل الدفع.
+ * يُرجع أسماء الأصناف الناقصة (المطلوب > المتاح) عند المنع.
+ */
+export function stockShortage(
+  list: Product[],
+  cart: Map<number, number>,
+  cfg: { track: boolean; allowOversell: boolean },
+): Product[] {
+  if (!cfg.track || cfg.allowOversell) return [];
+  const out: Product[] = [];
+  for (const [id, qty] of cart) {
+    const p = list.find((x) => x.id === id);
+    if (p && isTracked(p) && qty > (p.stock ?? 0)) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * خصم كميات الفاتورة من المخزون (عند البيع) أو إعادتها (عند الإلغاء/التراجع).
+ * الأصناف غير المتتبعة (stock = 0) لا تتغير. يعيد قائمة جديدة.
+ */
+export function applyStock(
+  list: Product[],
+  lines: { id: number; qty: number }[],
+  delta: -1 | 1,
+): Product[] {
+  const byId = new Map(lines.map((l) => [l.id, l.qty]));
+  return list.map((p) => {
+    const q = byId.get(p.id);
+    if (!q || !isTracked(p)) return p;
+    return { ...p, stock: Math.max(0, (p.stock ?? 0) + delta * q) };
+  });
+}
+
+export const deductStock = (list: Product[], lines: { id: number; qty: number }[]): Product[] => applyStock(list, lines, -1);
+export const restoreStock = (list: Product[], lines: { id: number; qty: number }[]): Product[] => applyStock(list, lines, 1);
+
 /** تكلفة الأصناف في السلة = COGS */
 export const cartCost = (list: Product[], cart: Map<number, number>) =>
   [...cart].reduce((s, [id, q]) => s + q * (list.find((p) => p.id === id)?.cost ?? 0), 0);

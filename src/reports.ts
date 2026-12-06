@@ -23,7 +23,11 @@ export async function loadExpenses(day = dayKey()): Promise<Expense[]> {
   return load<Expense[]>(expKey(day), []);
 }
 
-export function totals(invoices: Invoice[], expenses: Expense[]): Totals {
+/** الفواتير الفعلية فقط (بلا الملغاة) — تُستخدم في كل التقارير */
+export const activeInvoices = (invoices: Invoice[]): Invoice[] => invoices.filter((i) => !i.voided);
+
+export function totals(raw: Invoice[], expenses: Expense[]): Totals {
+  const invoices = activeInvoices(raw);
   const sum = (k: 'cash' | 'card') => invoices.filter((i) => i.pay === k).reduce((s, i) => s + i.total, 0);
   const sales = invoices.reduce((s, i) => s + i.total, 0);
   const net = invoices.reduce((s, i) => s + (i.net ?? i.total), 0);
@@ -56,7 +60,8 @@ export interface RankRow {
 }
 
 /** تجميع الأصناف حسب الكمية/الربح من قائمة فواتير */
-export function rank(invoices: Invoice[], key: 'qty' | 'profit' = 'qty'): RankRow[] {
+export function rank(raw: Invoice[], key: 'qty' | 'profit' = 'qty'): RankRow[] {
+  const invoices = activeInvoices(raw);
   const map = new Map<number, RankRow>();
   for (const inv of invoices) {
     for (const l of inv.lines) {
@@ -112,8 +117,8 @@ export interface InventorySummary {
   outStock: Product[]; // كمية = 0 (نفدت)
 }
 
-/** ملخّص المخزون + قوائم المنخفض/المنفد */
-export function inventory(products: Product[]): InventorySummary {
+/** ملخّص المخزون + قوائم المنخفض/المنفد (الحد القابل للإعداد، الافتراضي LOW_STOCK) */
+export function inventory(products: Product[], lowAt: number = LOW_STOCK): InventorySummary {
   const active = products.filter((p) => p.active);
   let units = 0;
   let costValue = 0;
@@ -126,7 +131,7 @@ export function inventory(products: Product[]): InventorySummary {
     costValue += q * (p.cost ?? 0);
     retailValue += q * (p.price ?? 0);
     if (q === 0) outStock.push(p);
-    else if (q <= LOW_STOCK) lowStock.push(p);
+    else if (q <= lowAt) lowStock.push(p);
   }
   lowStock.sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
   return { products: active.length, units, costValue, retailValue, lowStock, outStock };
@@ -141,6 +146,20 @@ export async function recentInvoices(days: number): Promise<Invoice[]> {
   return out;
 }
 
+/** إزاحة تاريخية: YYYY-MM-DD قبل n يوم */
+export function shiftDay(day: string, deltaDays: number): string {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() + deltaDays);
+  return dayKey(d);
+}
+
+/** تحميل فواتير نطاق أيام متتالية ينتهي بـ `endDay` (شامل) */
+export async function invoicesRange(endDay: string, days: number): Promise<Invoice[]> {
+  const out: Invoice[] = [];
+  for (let i = 0; i < days; i++) out.push(...(await loadInvoices(shiftDay(endDay, -i))));
+  return out;
+}
+
 /** مبيعات آخر 365 يوماً (المسجلة) — لحد تسجيل ضريبة القيمة المضافة */
 export async function yearSales(): Promise<number> {
   const { keys } = await Preferences.keys();
@@ -148,7 +167,7 @@ export async function yearSales(): Promise<number> {
   let s = 0;
   for (const k of keys) {
     if (k.startsWith('inv:') && k.slice(4) >= from) {
-      s += (await loadInvoices(k.slice(4))).reduce((a, i) => a + (i.net ?? i.total), 0);
+      s += activeInvoices(await loadInvoices(k.slice(4))).reduce((a, i) => a + (i.net ?? i.total), 0);
     }
   }
   return s;
@@ -163,7 +182,8 @@ export interface Bucket {
 }
 
 /** توزيع المبيعات على ساعات اليوم (0..23) من حقل ts في الفاتورة */
-export function hourly(invoices: Invoice[]): Bucket[] {
+export function hourly(raw: Invoice[]): Bucket[] {
+  const invoices = activeInvoices(raw);
   const out: Bucket[] = Array.from({ length: 24 }, (_, h) => ({ key: h, count: 0, sales: 0 }));
   for (const inv of invoices) {
     const h = new Date(inv.ts).getHours();
@@ -176,7 +196,8 @@ export function hourly(invoices: Invoice[]): Bucket[] {
 }
 
 /** توزيع المبيعات على أيام الأسبوع (0=الأحد .. 6=السبت) */
-export function byWeekday(invoices: Invoice[]): Bucket[] {
+export function byWeekday(raw: Invoice[]): Bucket[] {
+  const invoices = activeInvoices(raw);
   const out: Bucket[] = Array.from({ length: 7 }, (_, d) => ({ key: d, count: 0, sales: 0 }));
   for (const inv of invoices) {
     const d = new Date(inv.ts).getDay();
@@ -234,7 +255,8 @@ export interface DayNet {
 }
 
 /** تفصيل صافي كل يوم (يوم واحد لكل تاريخ فيه فواتير) */
-export function dailyBreakdown(invoices: Invoice[]): DayNet[] {
+export function dailyBreakdown(raw: Invoice[]): DayNet[] {
+  const invoices = activeInvoices(raw);
   const map = new Map<string, DayNet>();
   for (const inv of invoices) {
     const day = dayKey(new Date(inv.ts));

@@ -61,6 +61,7 @@ export function viewSettings(s: State): string {
 
   const zatca = `
     ${hint('help.zatca')}
+    ${hint('help.zatcaHow')}
     <label>${esc(t('zatca.env'))}</label>
     <select id="z-env">${opt(
       [
@@ -70,22 +71,27 @@ export function viewSettings(s: State): string {
       ],
       c.zatca.env,
     )}</select>
+    ${hint('help.zatcaEnv')}
     <p class="${c.zatca.env === 'off' ? 'muted' : 'warn'}">${esc(t('zatca.active'))}: ${esc(
       c.zatca.env === 'off' ? t('zatca.off') : t('common.on'),
     )}</p>
     <div class="grid2">
-      <div><label>${esc(t('zatca.sellerName'))}</label><input id="z-name" value="${esc(c.zatca.sellerName)}"></div>
-      <div><label>${esc(t('zatca.vatNumber'))}</label><input id="z-vat" value="${esc(c.zatca.vatNumber)}" dir="ltr"></div>
+      <div><label>${esc(t('zatca.sellerName'))}</label><input id="z-name" value="${esc(c.zatca.sellerName)}">${hint('help.zatcaName')}</div>
+      <div><label>${esc(t('zatca.vatNumber'))}</label><input id="z-vat" value="${esc(c.zatca.vatNumber)}" dir="ltr">${hint('help.zatcaVat')}</div>
     </div>
     <label>${esc(t('zatca.sellerUuid'))}</label>
     <input id="z-uuid" value="${esc(c.zatca.sellerUuid)}" dir="ltr">
-    ${c.zatca.env === 'sandbox' ? `<label>${esc(t('zatca.otp'))}</label><input id="z-otp" value="${esc(c.zatca.otp)}" dir="ltr">` : ''}
+    ${hint('help.zatcaUuid')}
+    ${c.zatca.env === 'sandbox' ? `<label>${esc(t('zatca.otp'))}</label><input id="z-otp" value="${esc(c.zatca.otp)}" dir="ltr">${hint('help.zatcaOtp')}` : ''}
     <label>${esc(t('zatca.csid'))}</label>
     <textarea id="z-csid" dir="ltr" rows="4">${esc(c.zatca.csid)}</textarea>
+    ${hint('help.zatcaCsid')}
     <label>${esc(t('zatca.secret'))}</label>
     <input id="z-secret" value="${esc(c.zatca.csidSecret ?? '')}" dir="ltr">
+    ${hint('help.zatcaSecret')}
     <label>${esc(t('zatca.key'))}</label>
     <textarea id="z-key" dir="ltr" rows="4">${esc(c.zatca.privateKey)}</textarea>
+    ${hint('help.zatcaKey')}
     <p class="warn">${esc(t('zatca.warn'))}</p>
     <p class="muted">${esc(t('zatca.hint'))}</p>
     <div class="actions">
@@ -106,15 +112,26 @@ export function viewSettings(s: State): string {
       <div><label>${esc(t('set.intPass'))}</label><input id="int-pass" type="password" value="${esc(c.integration.password)}" dir="ltr" autocomplete="off"></div>
     </div>
     <div class="grid2">
-      <div><label>${esc(t('set.intPoll'))}</label><input id="int-poll" value="${c.integration.pollSeconds}" inputmode="numeric" dir="ltr"></div>
+      <div><label>${esc(t('set.intPoll'))}</label><input id="int-poll" value="${c.integration.pollSeconds}" inputmode="numeric" dir="ltr">${hint('help.intPoll')}</div>
       <div class="checks">
         <label class="check"><input type="checkbox" id="int-create" ${c.integration.createOnInvoice ? 'checked' : ''}> ${esc(t('set.intCreate'))}</label>
+        <label class="check"><input type="checkbox" id="int-receive" ${c.integration.receiveOrders ? 'checked' : ''}> ${esc(t('set.intReceive'))}</label>
+        <label class="check"><input type="checkbox" id="int-cashiercopy" ${c.integration.printCashierCopy ? 'checked' : ''}> ${esc(t('set.intCashierCopy'))}</label>
       </div>
     </div>
+    ${hint('help.intReceive')}
     <div class="actions">
       <button data-int-test>${esc(t('set.intTest'))}</button>
       <button data-int-logout>${esc(t('set.intLogout'))}</button>
     </div>`;
+
+  const stock = `
+    ${hint('help.stockCfg')}
+    <label class="check"><input type="checkbox" id="stock-track" ${c.stock.track ? 'checked' : ''}> ${esc(t('set.stockTrack'))}</label>
+    <label class="check"><input type="checkbox" id="stock-oversell" ${c.stock.allowOversell ? 'checked' : ''}> ${esc(t('set.stockOversell'))}</label>
+    <label>${esc(t('set.stockLow'))}</label>
+    <input id="stock-low" value="${c.stock.lowAt}" inputmode="numeric" dir="ltr">
+    ${hint('help.stockLow')}`;
 
   const data = `
     ${hint('help.data')}
@@ -123,7 +140,11 @@ export function viewSettings(s: State): string {
       <button data-import>${esc(t('set.import'))}</button>
       <button data-resetday>${esc(t('set.resetDay'))}</button>
     </div>
-    <input type="file" id="file" accept="application/json" hidden>`;
+    <input type="file" id="file" accept="application/json" hidden>
+    <div class="actions" style="margin-top:10px">
+      <button data-tour>${esc(t('tour.title'))}</button>
+      <button data-help>${esc(t('guide.help'))}</button>
+    </div>`;
 
   return `<div class="cols2">
   <div>
@@ -133,6 +154,7 @@ export function viewSettings(s: State): string {
     ${sec(t('set.lang'), lang)}
     ${sec(t('zatca.title'), zatca)}
     ${sec(t('set.integration'), integration)}
+    ${sec(t('set.stock'), stock)}
     ${sec(t('set.data'), data)}
   </div>
   ${receiptPanel(s)}

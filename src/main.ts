@@ -5,12 +5,12 @@ import { sendToPrinter } from './printer';
 import { copyFor, copyLabels, renderCashierReceipt, renderReceipt } from './receipt/render';
 import { imageData } from './receipt/canvas';
 import { calc } from './vat';
-import { Expense, Invoice, Line, ZatcaConfig, ZatcaEnv, loadSettings, save, today, uuid, zatcaReady } from './store';
+import { Expense, Invoice, Line, ZatcaConfig, ZatcaEnv, load, loadSettings, save, today, uuid, zatcaReady } from './store';
 import QRCode from 'qrcode';
 import { t } from './i18n';
 import { addToCart, decFromCart } from './cart';
-import { loadProducts, persistProducts, removeProduct, upsertProduct } from './products';
-import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth } from './reports';
+import { loadProducts, persistProducts, removeProduct, upsertProduct, deductStock, restoreStock, stockShortage, categories as productCategories, categoryColor } from './products';
+import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth, activeInvoices, invoicesRange, shiftDay } from './reports';
 import { nextNo, resetCounter } from './counter';
 import { esc, toast, modal, confirm, closeModal } from './ui/kit';
 import { state } from './state';
@@ -28,12 +28,16 @@ import {
   integrationReady,
   listMenu,
   listOrders,
+  ordersAfter,
+  alertNewOrder,
   setStatus as setOrderStatus,
   signOut as ordersSignOut,
   testConnection,
+  type Order,
   type OrderStatus,
 } from './integrations/orders';
 import { setupInstall } from './install';
+import { guideSeen, showTour, showHelp } from './guide';
 import { reportInvoice, probeGateway } from './zatca/client';
 import { zatcaQr, zatcaQrPlain } from './zatca/qr';
 
@@ -57,9 +61,12 @@ async function loadDay(force = false): Promise<void> {
 async function loadPeriod(): Promise<void> {
   if (state.period === 'today') {
     state.periodInvoices = state.invoices;
+    state.prevInvoices = await loadInvoices(shiftDay(state.day, -1));
     return;
   }
-  state.periodInvoices = await recentInvoices(state.period === 'week' ? 7 : 30);
+  const days = state.period === 'week' ? 7 : 30;
+  state.periodInvoices = await recentInvoices(days);
+  state.prevInvoices = await invoicesRange(shiftDay(state.day, -days), days);
 }
 
 /** تحميل قائمة الأشهر واختيار الشهر الحالي إن لم يُحدَّد */
@@ -93,12 +100,14 @@ async function checkDay(): Promise<void> {
 async function init(): Promise<void> {
   state.settings = await loadSettings();
   state.products = await loadProducts();
+  state.acceptedOrders = await load<string[]>('orders:accepted', []);
   applyLang(state.settings.lang);
   await loadDay(true);
   state.yearSales = await yearSales();
   render();
   setupInstall();
   startOrdersPolling();
+  if (!(await guideSeen()) && state.products.length === 0) showTour();
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
@@ -157,8 +166,15 @@ async function showInvoice(inv: Invoice): Promise<void> {
 }
 
 async function checkout(pay: 'cash' | 'card'): Promise<void> {
+  if (state.busy) return; // قفل ضد النقر المزدوج
   const rows = [...state.cart].map(([id, qty]) => ({ p: state.products.find((x) => x.id === id)!, qty }));
   if (!rows.length) return toast(t('toast.errInput'), true);
+
+  // منع البيع فوق المتاح عند تتبّع المخزون
+  const short = stockShortage(state.products, state.cart, state.settings.stock);
+  if (short.length) {
+    return toast(`${t('sell.shortStock')}: ${short.map((p) => p.nameAr || p.nameEn).join('، ')}`, true);
+  }
 
   const lines: Line[] = rows.map(({ p, qty }) => ({
     id: p.id,
@@ -176,6 +192,7 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
   const discount = best ? Math.min(best.discount, sum) : 0;
   const tax = calc(sum - discount, state.settings.vat);
 
+  state.busy = true;
   const inv: Invoice = {
     no: await nextNo(state.settings.prefix, state.settings.digits),
     uuid: uuid(),
@@ -193,6 +210,13 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
   };
   state.invoices.push(inv);
   await save(`inv:${state.day}`, state.invoices); // الحفظ قبل الطباعة دائماً
+  // خصم المخزون فوراً (الأصناف المتتبعة فقط)
+  if (state.settings.stock.track) {
+    state.products = deductStock(state.products, lines);
+    await persistProducts(state.products);
+  }
+  state.lastInvoice = inv;
+  state.lastCart = new Map(state.cart);
   state.cart = new Map();
   render();
 
@@ -215,6 +239,47 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
 
   // 2) إرسال تلقائي للهيئة عند تفعيل الربط
   if (zatcaReady(state.settings.zatca)) void sendToZatca(inv);
+  state.busy = false;
+  render();
+}
+
+/** تراجع عن آخر بيع: حذف الفاتورة + إعادة المخزون + استعادة السلة */
+async function undoCheckout(): Promise<void> {
+  const inv = state.lastInvoice;
+  if (!inv || state.cart.size > 0) return;
+  state.invoices = state.invoices.filter((i) => i.uuid !== inv.uuid);
+  await save(`inv:${state.day}`, state.invoices);
+  if (state.settings.stock.track) {
+    state.products = restoreStock(state.products, inv.lines);
+    await persistProducts(state.products);
+  }
+  state.cart = state.lastCart ? new Map(state.lastCart) : new Map();
+  state.lastInvoice = undefined;
+  state.lastCart = undefined;
+  render();
+  toast(t('sell.undone'));
+}
+
+/** إلغاء فاتورة (Void) بسبب اختياري: تُعلَّم ملغاة ويُعاد مخزونها وتخرج من التقارير */
+async function voidInvoice(key: string): Promise<void> {
+  const inv = state.invoices.find((i) => (i.uuid || i.no) === key);
+  if (!inv || inv.voided) return;
+  confirm(`${t('sell.void')} — ${inv.no}`, async () => {
+    inv.voided = true;
+    inv.voidAt = new Date().toISOString();
+    inv.voidReason = t('sell.void');
+    await save(`inv:${state.day}`, state.invoices);
+    if (state.settings.stock.track) {
+      state.products = restoreStock(state.products, inv.lines);
+      await persistProducts(state.products);
+    }
+    if (state.lastInvoice?.uuid === inv.uuid) {
+      state.lastInvoice = undefined;
+      state.lastCart = undefined;
+    }
+    render();
+    toast(t('sell.voided'));
+  });
 }
 
 /** إرسال فاتورة للهيئة وتحديث حالتها */
@@ -241,11 +306,28 @@ async function sendToZatca(inv: Invoice): Promise<void> {
 }
 
 /* ============ الأصناف ============ */
+
+/** تحديث معاينة النموذج والهامش الحي أثناء الكتابة */
+function updateProductPreview(): void {
+  const g = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
+  const price = Math.round((parseFloat(g('f-price').replace(',', '.')) || 0) * 100);
+  const cost = Math.round((parseFloat(g('f-cost').replace(',', '.')) || 0) * 100);
+  const margin = price ? Math.round(((price - cost) / price) * 100) : 0;
+  const mEl = document.getElementById('f-margin');
+  if (mEl) mEl.innerHTML = `${esc(t('prod.margin'))}: <b class="${cost > price && price ? 'margin-bad' : ''}">${margin}%</b>`;
+  const nameEl = document.getElementById('f-prev-name');
+  if (nameEl) nameEl.textContent = g('f-ar') || g('f-en') || '—';
+  const metaEl = document.getElementById('f-prev-meta');
+  if (metaEl) metaEl.textContent = `${margin}% · ${(price / 100).toFixed(2)}`;
+  const dot = document.getElementById('f-prev-dot') as HTMLElement | null;
+  if (dot) dot.style.background = categoryColor(g('f-cat').trim());
+}
+
 function openProduct(id?: number): void {
   const p = state.products.find((x) => x.id === id);
   modal({
     title: p ? t('common.edit') : t('prod.addNew'),
-    body: productForm(p),
+    body: productForm(p, productCategories(state.products)),
     okLabel: t('common.save'),
     onOk: async () => {
       const nameAr = val('f-ar');
@@ -316,6 +398,9 @@ function readIntegrationForm() {
     password: (document.getElementById('int-pass') as HTMLInputElement | null)?.value ?? s.password,
     pollSeconds: Math.min(60, Math.max(3, num('int-poll') || s.pollSeconds)),
     createOnInvoice: chk('int-create'),
+    receiveOrders: chk('int-receive'),
+    autoPrint: chk('int-autoprint'),
+    printCashierCopy: chk('int-cashiercopy'),
   };
 }
 
@@ -327,6 +412,11 @@ async function saveSettings(): Promise<void> {
   s.prefix = val('prefix');
   s.digits = Math.min(12, Math.max(1, num('digits') || 6));
   s.integration = readIntegrationForm();
+  s.stock = {
+    track: (document.getElementById('stock-track') as HTMLInputElement | null)?.checked ?? s.stock.track,
+    allowOversell: (document.getElementById('stock-oversell') as HTMLInputElement | null)?.checked ?? s.stock.allowOversell,
+    lowAt: Math.max(0, Math.min(999, num('stock-low') || s.stock.lowAt)),
+  };
 
   const next = readZatcaForm();
   // التبديل إلى الإنتاج بلا شهادة = لا إرسال ممكن؛ ننبّه بدل الحفظ الصامت
@@ -391,7 +481,7 @@ async function showZatcaQr(): Promise<void> {
 
 let ordersTimer: number | undefined;
 
-/** يجلب الطلبات ويزامن الطابور ويحدّث مؤشر الحالة */
+/** يجلب الطلبات ويزامن الطابور ويحدّث مؤشر الحالة + يكشف الجديد وينبّه */
 async function refreshOrders(): Promise<void> {
   const cfg = state.settings.integration;
   if (!cfg.enabled) {
@@ -407,9 +497,21 @@ async function refreshOrders(): Promise<void> {
   state.ordersStatus = 'connecting';
   try {
     await flushOrders(cfg); // إرسال أي تغييرات معلّقة أولاً
-    state.orders = await listOrders(cfg);
+    const fresh = await listOrders(cfg);
+    const isFirst = state.ordersSeenAt === '';
+    const incoming = ordersAfter(fresh, state.ordersSeenAt);
+    state.orders = fresh;
     state.ordersStatus = 'online';
     state.ordersError = '';
+    if (!isFirst && incoming.length) {
+      // لا قبول ولا طباعة تلقائياً: القرار يدوي في صفحة «الطلبات الواردة»
+      state.ordersNew += incoming.length;
+      alertNewOrder();
+      toast(`${t('inc.newArrived')} (${incoming.length})`);
+    }
+    const newest = fresh.reduce((m, o) => (o.createdAt > m ? o.createdAt : m), state.ordersSeenAt);
+    state.ordersSeenAt = newest;
+    if (state.tab === 'incoming') state.ordersNew = 0;
   } catch (e) {
     state.ordersStatus = 'error';
     state.ordersError = (e as Error).message;
@@ -422,8 +524,9 @@ function startOrdersPolling(): void {
   if (!state.settings.integration.enabled) return;
   void refreshOrders();
   const secs = Math.max(3, state.settings.integration.pollSeconds) * 1000;
+  // استلام من البرنامج الآخر في الخلفية مهما كان التبويب الحالي
   ordersTimer = window.setInterval(() => {
-    if (state.tab === 'orders') void refreshOrders();
+    void refreshOrders();
   }, secs);
 }
 
@@ -532,6 +635,46 @@ async function submitOrder(): Promise<void> {
   }
 }
 
+/** طباعة طلب البرنامج الآخر: نسخة كاشير + فاتورة (مدفوع/غير مدفوع) عبر الطابعة الحرارية */
+async function printExternalOrder(num: string, paid: boolean): Promise<void> {
+  const o = state.orders.find((x) => x.number === num);
+  if (!o) return;
+  const cfg = state.settings.receipt;
+  const c = copyFor(cfg, t);
+  const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
+  const lines: Line[] = items.map((it, i) => ({
+    id: i + 1,
+    nameAr: it.name,
+    nameEn: it.name,
+    qty: it.quantity,
+    price: 0,
+    cost: 0,
+  }));
+  const inv: Invoice = {
+    no: o.number,
+    uuid: o.id || o.number,
+    ts: o.createdAt || new Date().toISOString(),
+    lines,
+    pay: 'cash',
+    total: 0,
+    net: 0,
+    vat: 0,
+    cost: 0,
+    mode: state.settings.vat,
+    zatca: 'none',
+    discount: 0,
+    offerName: o.deliveryType === 'delivery' ? t('order.delivery') : t('order.pickup'),
+  };
+  const label = paid ? t('order.paid') : t('order.unpaid');
+  const images: Parameters<typeof buildJob>[0] = [];
+  if (cfg.template === 'thermal' && state.settings.integration.printCashierCopy) {
+    images.push(imageData(await renderCashierReceipt(cfg, inv, c)));
+  }
+  images.push(imageData(await renderReceipt(cfg, inv, c, `${label} · ${c.order}#${o.number}`, state.settings.zatca)));
+  await sendToPrinter(state.settings.ip, state.settings.port, buildJob(images));
+  toast(t('toast.printed'));
+}
+
 /** طباعة فاتورة طلب العميل (مدفوعة/غير مدفوعة) */
 async function printOrderInvoice(num: string, paid: boolean): Promise<void> {
   const cfg = state.settings.integration;
@@ -584,6 +727,7 @@ document.addEventListener('click', async (ev) => {
 
   if (d.tab) {
     state.tab = d.tab as Tab;
+    if (state.tab === 'incoming') state.ordersNew = 0;
     if (state.tab === 'acct') {
       state.yearSales = await yearSales();
       await loadPeriod();
@@ -596,6 +740,8 @@ document.addEventListener('click', async (ev) => {
   }
   if (d.add) {
     state.cart = addToCart(state.cart, +d.add);
+    state.lastInvoice = undefined;
+    state.lastCart = undefined;
     render();
     return;
   }
@@ -605,12 +751,34 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (d.clear !== undefined) {
-    state.cart = new Map();
-    render();
+    if (state.cart.size > 0) {
+      confirm(t('sell.clear'), () => {
+        state.cart = new Map();
+        state.lastInvoice = undefined;
+        state.lastCart = undefined;
+        render();
+      });
+    }
     return;
   }
   if (d.pay) {
     await checkout(d.pay as 'cash' | 'card');
+    return;
+  }
+  if (d.undo !== undefined) {
+    await undoCheckout();
+    return;
+  }
+  if (d.void) {
+    await voidInvoice(d.void);
+    return;
+  }
+  if (d.help !== undefined) {
+    showHelp();
+    return;
+  }
+  if (d.tour !== undefined) {
+    showTour();
     return;
   }
   if (d.reprint) {
@@ -626,8 +794,21 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (d.view) {
-    const inv = state.invoices.find((i) => i.uuid === d.view);
+    const inv =
+      state.invoices.find((i) => i.uuid === d.view) ??
+      state.periodInvoices.find((i) => i.uuid === d.view || i.no === d.view) ??
+      state.monthInvoices.find((i) => i.uuid === d.view || i.no === d.view);
     if (inv) await showInvoice(inv);
+    return;
+  }
+  if (d.resend) {
+    const inv = state.invoices.find((i) => i.uuid === d.resend);
+    if (inv && !inv.voided) void sendToZatca(inv);
+    return;
+  }
+  if (d.invfilter) {
+    state.invFilter = d.invfilter as typeof state.invFilter;
+    render();
     return;
   }
   if (d.newp !== undefined) return openProduct();
@@ -649,6 +830,36 @@ document.addEventListener('click', async (ev) => {
   if (d.cat !== undefined) {
     state.cat = d.cat;
     render();
+    return;
+  }
+  if (d.pfilter) {
+    state.prodFilter = d.pfilter as typeof state.prodFilter;
+    render();
+    return;
+  }
+  if (d.expProducts !== undefined) {
+    const { exportProductsCsv } = await import('./exports');
+    exportProductsCsv(state.products);
+    return;
+  }
+  if (d.expInv !== undefined) {
+    const { exportInvoicesCsv } = await import('./exports');
+    const src = state.period === 'today' ? state.invoices : state.periodInvoices;
+    exportInvoicesCsv(src, state.period);
+    return;
+  }
+  if (d.shareDay !== undefined || d.copyDay !== undefined) {
+    const { daySummaryText, shareWhatsApp, copyText } = await import('./exports');
+    const { totals } = await import('./reports');
+    const src = state.period === 'today' ? state.invoices : state.periodInvoices;
+    const txt = daySummaryText(
+      state.day,
+      totals(src, state.period === 'today' ? state.expenses : []),
+      src,
+      state.settings.lang,
+    );
+    if (d.shareDay !== undefined) shareWhatsApp(txt);
+    else await copyText(txt, t('rep.copied'));
     return;
   }
   if (d.rank) {
@@ -712,6 +923,29 @@ document.addEventListener('click', async (ev) => {
   if (d.setStatus && d.num) return void (await changeOrderStatus(d.setStatus as OrderStatus, d.num));
   if (d.printPaid) return void (await printOrderInvoice(d.printPaid, true));
   if (d.printUnpaid) return void (await printOrderInvoice(d.printUnpaid, false));
+  if (d.printExt) {
+    try {
+      await printExternalOrder(d.printExt, true);
+    } catch (e) {
+      toast(`${t('toast.printFail')}: ${(e as Error).message}`, true);
+    }
+    return;
+  }
+  if (d.acceptOrder) {
+    const num = d.acceptOrder;
+    if (!state.acceptedOrders.includes(num)) state.acceptedOrders = [...state.acceptedOrders, num];
+    await save('orders:accepted', state.acceptedOrders);
+    toast(`${t('inc.accepted')} #${num}`);
+    render();
+    return;
+  }
+  if (d.rejectOrder) {
+    const num = d.rejectOrder;
+    state.acceptedOrders = state.acceptedOrders.filter((n) => n !== num);
+    await save('orders:accepted', state.acceptedOrders);
+    await changeOrderStatus('cancelled', num);
+    return;
+  }
   if (d.oadd) return void addOrderItem(d.oadd);
   if (d.odec) return void decOrderItem(d.odec);
   if (d.oclear !== undefined) {
@@ -724,6 +958,38 @@ document.addEventListener('click', async (ev) => {
 
 document.addEventListener('input', (ev) => {
   const el = ev.target as HTMLInputElement;
+  if (el.id === 'prod-sort') {
+    state.prodSort = el.value as typeof state.prodSort;
+    render();
+    return;
+  }
+  if (el.id.startsWith('f-')) {
+    updateProductPreview();
+    return;
+  }
+  if (el.id === 'inv-q') {
+    state.invQuery = el.value;
+    const pos = el.selectionStart;
+    render();
+    const again = document.getElementById('inv-q') as HTMLInputElement | null;
+    again?.focus();
+    again?.setSelectionRange(pos ?? 0, pos ?? 0);
+    return;
+  }
+  // بحث باركود فوري في شاشة البيع: مطابقة دقيقة للباركود تضيف للسلة مباشرة
+  if (el.id === 'q' && state.tab === 'sell') {
+    const code = el.value.trim();
+    const hit = code ? state.products.find((x) => x.active && x.barcode && x.barcode === code) : undefined;
+    if (hit) {
+      state.cart = addToCart(state.cart, hit.id);
+      state.lastInvoice = undefined;
+      state.lastCart = undefined;
+      state.query = '';
+      render();
+      document.getElementById('q')?.focus();
+      return;
+    }
+  }
   if (el.id === 'q') {
     state.query = el.value;
     const pos = el.selectionStart;

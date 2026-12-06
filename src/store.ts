@@ -56,6 +56,21 @@ export interface Invoice {
   signedXml?: string;
   /** تجزئة SHA-256 للمستند (base64) */
   invoiceHash?: string;
+  /** ملغاة (Void): لا تُحتسب في التقارير ويُعاد مخزونها */
+  voided?: boolean;
+  /** سبب/وقت الإلغاء */
+  voidReason?: string;
+  voidAt?: string;
+}
+
+/** خيارات سلوك المخزون */
+export interface StockConfig {
+  /** تتبّع المخزون وخصمه عند البيع */
+  track: boolean;
+  /** السماح بالبيع فوق المتاح عند التتبّع */
+  allowOversell: boolean;
+  /** حد التنبيه: كمية ≤ هذا الحد تُعدّ منخفضة */
+  lowAt: number;
 }
 
 export interface Expense {
@@ -151,6 +166,12 @@ export interface IntegrationConfig {
   password: string;
   pollSeconds: number;
   createOnInvoice: boolean;
+  /** استلام الطلبات الجديدة من البرنامج الآخر في الخلفية (حتى خارج تبويب الطلبات) */
+  receiveOrders: boolean;
+  /** (مهمل) الطباعة يدوية بعد قبول الموظف — لم تعد تلقائية عند الاستلام */
+  autoPrint: boolean;
+  /** طباعة نسخة الكاشير الصغيرة مع فاتورة الطلب */
+  printCashierCopy: boolean;
 }
 
 export interface AIConfig {
@@ -173,6 +194,7 @@ export interface Settings {
   zatca: ZatcaConfig;
   offers: Offer[];
   integration: IntegrationConfig;
+  stock: StockConfig;
 }
 
 export const DEFAULT_ZATCA: ZatcaConfig = {
@@ -222,7 +244,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ai: { provider: 'off', endpoint: 'http://localhost:11434', model: 'llama3.2', key: '', temperature: 0.4 },
   zatca: DEFAULT_ZATCA,
   offers: [],
-  integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false },
+  integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true },
+  stock: { track: true, allowOversell: false, lowAt: 5 },
 };
 
 export const money = (h: number) => `${(h / 100).toFixed(2)} ${CUR}`;
@@ -304,6 +327,7 @@ export function mergeSettings(raw: unknown): Settings {
     zatca: { ...DEFAULT_ZATCA, ...(r.zatca ?? {}) },
     offers: Array.isArray(r.offers) ? r.offers : [],
     integration: { ...DEFAULT_SETTINGS.integration, ...(r.integration ?? {}) },
+    stock: { ...DEFAULT_SETTINGS.stock, ...(r.stock ?? {}) },
   };
 }
 

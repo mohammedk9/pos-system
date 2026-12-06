@@ -2,7 +2,7 @@ import { State } from '../state';
 import { money } from '../store';
 import { t } from '../i18n';
 import { esc, hBarChart, emptyState } from '../ui/kit';
-import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory } from '../reports';
+import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory, periodDelta } from '../reports';
 
 export function viewAcct(s: State): string {
   const src = s.period === 'today' ? s.invoices : s.periodInvoices;
@@ -88,7 +88,7 @@ export function viewAcct(s: State): string {
   const lowRows = rankRows(low, (r) => r.revenue);
 
   // ===== المخزون =====
-  const inv = inventory(s.products);
+  const inv = inventory(s.products, s.settings.stock.lowAt);
   const invKpis = `<div class="kpi-grid">
     ${kpi(t('inv.count'), String(inv.products))}
     ${kpi(t('inv.units'), String(inv.units))}
@@ -118,8 +118,51 @@ export function viewAcct(s: State): string {
   const periodLabel =
     s.period === 'today' ? t('common.today') : s.period === 'week' ? t('common.week') : s.period === 'month';
   const periodSub = s.period === 'today' ? '' : ` · ${src.length} ${t('acct.count')}`;
+  const PT = totals(s.prevInvoices, []);
+  const delta = periodDelta(T, PT);
+  const deltaTag = (v: number) =>
+    `<span class="${v >= 0 ? 'delta-up' : 'delta-down'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v)}%</span>`;
+  const compareLine =
+    s.prevInvoices.length || T.count
+      ? `<p class="muted">${esc(t('rep.vsPrev'))}: ${esc(t('rep.kpiSales'))} ${deltaTag(delta.sales)} · ${esc(t('rep.kpiCount'))} ${deltaTag(delta.count)}</p>`
+      : '';
   const expensesNote =
     s.period === 'today' ? '' : `<p class="muted">${esc(s.settings.lang === 'en' ? 'Expenses shown for today only.' : 'المصروفات معروضة لليوم فقط.')}</p>`;
+
+  // ===== سجل الفواتير (بحث + فلترة + إعادة إرسال) =====
+  const q = s.invQuery.trim().toLowerCase();
+  const regList = [...src]
+    .filter((i) => (s.invFilter === 'all' ? true : i.zatca === 'failed'))
+    .filter((i) => !q || i.no.toLowerCase().includes(q))
+    .reverse()
+    .slice(0, 30);
+  const invRows = regList
+    .map((i) => {
+      const key = i.uuid || i.no;
+      const st = i.voided
+        ? `<span class="pill out">${esc(t('sell.voidedBadge'))}</span>`
+        : i.zatca === 'sent'
+          ? `<span class="pill low">✓ ZATCA</span>`
+          : i.zatca === 'failed'
+            ? `<span class="pill out">⚠ ${esc(t('common.error'))}</span>`
+            : i.zatca === 'pending'
+              ? `<span class="pill low">${esc(t('common.pending'))}</span>`
+              : '';
+      const resend = !i.voided && i.zatca === 'failed' ? `<button class="ghost" data-resend="${esc(key)}">${esc(t('rep.resend'))}</button>` : '';
+      const when = i.ts ? new Date(i.ts).toLocaleTimeString(lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' }) : '';
+      return `<div class="row ${i.voided ? 'archived' : ''}">
+        <span class="mono">${esc(i.no)} <span class="muted">${esc(when)}</span></span>
+        ${st}
+        <span class="muted">${money(i.total)}</span>
+        <span class="acts">
+          <button class="ghost" data-view="${esc(key)}">${esc(t('sell.view'))}</button>
+          <button class="ghost" data-reprint="${esc(key)}" ${i.voided ? 'disabled' : ''}>${esc(t('sell.reprint'))}</button>
+          ${resend}
+          ${i.voided ? '' : `<button class="ghost" data-void="${esc(key)}">${esc(t('sell.void'))}</button>`}
+        </span>
+      </div>`;
+    })
+    .join('');
 
   return `<div class="report">
     <section class="panel report-hero">
@@ -142,6 +185,12 @@ export function viewAcct(s: State): string {
         ${row(t('acct.exp'), money(T.expenses))}
       </div>
       ${expensesNote}
+      ${compareLine}
+      <div class="actions">
+        <button data-share-day>${esc(t('rep.shareDay'))}</button>
+        <button data-copy-day>${esc(t('rep.copyDay'))}</button>
+        <button data-exp-inv>${esc(t('rep.exportCsv'))}</button>
+      </div>
     </section>
 
     <section class="panel">
@@ -211,6 +260,18 @@ export function viewAcct(s: State): string {
       <h3 class="mini">${esc(t('acct.daily'))}</h3>
       ${monthChart}
       <div class="daygrid">${monthGrid}</div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('rep.invoices'))}</h2></div>
+      <div class="toolbar">
+        <input id="inv-q" placeholder="${esc(t('rep.invSearchPh'))}" value="${esc(s.invQuery)}">
+      </div>
+      <div class="chips">
+        <button class="chip ${s.invFilter === 'all' ? 'on' : ''}" data-invfilter="all">${esc(t('rep.invAll'))}</button>
+        <button class="chip ${s.invFilter === 'failed' ? 'on' : ''}" data-invfilter="failed">${esc(t('rep.invFailed'))}</button>
+      </div>
+      ${invRows || emptyState('🧾', t('rep.invoices'))}
     </section>
 
     <section class="panel">

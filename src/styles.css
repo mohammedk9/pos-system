@@ -525,3 +525,36 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
 }
 
 h3.mini { font-size: 0.95rem; margin: 14px 0 6px; color: var(--ink-2); }
+
+/* ===== بطاقات بيع بصرية + شارات مخزون (مرحلة ب) ===== */
+.item .top { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.item .catdot { width: 10px; height: 10px; border-radius: 999px; background: var(--acc); flex: none; }
+.item.out { opacity: .5; cursor: not-allowed; }
+.item.out:hover { transform: none; box-shadow: var(--shadow-sm); }
+.item .qtytag { font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--ink-2); }
+.item .qtytag.low { background: #fff4e5; color: #b45309; }
+.item .qtytag.out { background: var(--err-weak); color: var(--err); }
+@media (prefers-color-scheme: dark) {
+  .item .qtytag.low { background: #3a2a12; color: #f59e0b; }
+}
+.item .price { font-weight: 800; color: var(--ink); }
+.prod-preview { display: flex; align-items: center; gap: 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); padding: 10px 12px; margin-top: 10px; background: var(--surface-2); }
+.prod-preview .catdot { width: 14px; height: 14px; border-radius: 999px; background: var(--acc); flex: none; }
+.prod-preview .nm { font-weight: 700; }
+.prod-preview .meta { font-size: .78rem; color: var(--muted); }
+.margin-bad { color: var(--err) !important; font-weight: 700; }
+.delta-up { color: var(--ok); } .delta-down { color: var(--err); }
+.toolbar select { width: auto; }
+
+/* ===== إرشاد: تقدّم الإعداد + جولة + مساعدة (مرحلة د) ===== */
+.setupbar { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.setupbar .track { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.setupbar .fill { height: 100%; background: var(--acc); border-radius: 999px; transition: width .3s ease; }
+.tour-steps { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
+.tour-step { display: flex; gap: 10px; align-items: flex-start; }
+.tour-step .n { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--acc); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
+details.faq { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); margin-bottom: 8px; }
+details.faq > summary { list-style: none; cursor: pointer; padding: 12px; font-weight: 700; }
+details.faq > summary::-webkit-details-marker { display: none; }
+details.faq .faq-body { padding: 0 12px 12px; color: var(--ink-2); line-height: 1.8; }
+.tab-badge { background: var(--err); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: .72rem; font-weight: 800; vertical-align: super; }

@@ -8,6 +8,11 @@ export function emptyState(ico: string, title: string, desc = ''): string {
   return `<div class="empty"><span class="ico">${esc(ico)}</span><b>${esc(title)}</b>${desc ? `<span>${esc(desc)}</span>` : ''}</div>`;
 }
 
+/** حالة فارغة توجّهية: عنوان + خطوة تالية بزر إجراء */
+export function emptyAction(ico: string, title: string, desc: string, btnLabel: string, dataAttr: string): string {
+  return `<div class="empty"><span class="ico">${esc(ico)}</span><b>${esc(title)}</b><span>${esc(desc)}</span><button class="primary" ${dataAttr}>${esc(btnLabel)}</button></div>`;
+}
+
 /** هيكل تحميل (شريط لامع) */
 export const skeleton = (lg = false): string => `<div class="skeleton${lg ? ' lg' : ''}"></div>`;
 

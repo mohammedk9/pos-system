@@ -9,6 +9,7 @@ import { viewAcct } from './views/acct';
 import { viewSettings } from './views/settings';
 import { viewAI } from './views/ai';
 import { viewOrders } from './views/orders';
+import { viewIncoming } from './views/incoming';
 import { viewOrder } from './views/order';
 import { integrationReady } from './integrations/orders';
 import { paintPreview } from './preview';
@@ -27,6 +28,7 @@ const VIEWS: Record<Tab, (s: State) => string> = {
   ai: viewAI,
   settings: viewSettings,
   orders: viewOrders,
+  incoming: viewIncoming,
   order: viewOrder,
 };
 
@@ -41,15 +43,19 @@ export function render(s: State): void {
     ai: t('tab.ai'),
     settings: t('tab.settings'),
     orders: t('tab.orders'),
+    incoming: t('tab.incoming'),
     order: t('tab.order'),
   };
   // تبويب الطلبات عند التفعيل، وصفحة الطلب عند جاهزية الربط
   const order: Tab[] = ['sell', 'products', 'acct', 'ai', 'settings'];
-  if (s.settings.integration.enabled) order.push('orders');
+  if (s.settings.integration.enabled) order.push('incoming', 'orders');
   if (integrationReady(s.settings.integration)) order.push('order');
-  if ((s.tab === 'orders' && !s.settings.integration.enabled) || (s.tab === 'order' && !integrationReady(s.settings.integration))) s.tab = 'sell';
+  if (((s.tab === 'orders' || s.tab === 'incoming') && !s.settings.integration.enabled) || (s.tab === 'order' && !integrationReady(s.settings.integration))) s.tab = 'sell';
   tabs.innerHTML = order
-    .map((k) => `<button data-tab="${k}" class="${k === s.tab ? 'on' : ''}">${esc(names[k])}</button>`)
+    .map((k) => {
+      const badge = k === 'incoming' && s.ordersNew > 0 ? ` <span class="tab-badge">${s.ordersNew}</span>` : '';
+      return `<button data-tab="${k}" class="${k === s.tab ? 'on' : ''}">${esc(names[k])}${badge}</button>`;
+    })
     .join('');
   app.innerHTML = VIEWS[s.tab](s);
   if (s.tab === 'settings') void paintPreview();

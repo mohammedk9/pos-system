@@ -29,7 +29,8 @@ function orderCard(o: Order, lang: 'ar' | 'en'): string {
     (s) =>
       `<button class="ghost" data-set-status="${s}" data-num="${esc(o.number)}" ${s === o.status ? 'disabled' : ''}>${esc(statusText(s, lang))}</button>`,
   ).join('');
-  const printBtns = `<button class="ghost" data-print-paid="${esc(o.number)}">🖨 ${lang === 'en' ? 'Paid' : 'مدفوع'}</button>
+  const printBtns = `<button class="ghost" data-print-ext="${esc(o.number)}">🖨 ${lang === 'en' ? 'Print order' : 'طباعة الطلب'}</button>
+    <button class="ghost" data-print-paid="${esc(o.number)}">🖨 ${lang === 'en' ? 'Paid' : 'مدفوع'}</button>
     <button class="ghost" data-print-unpaid="${esc(o.number)}">🖨 ${lang === 'en' ? 'Unpaid' : 'غير مدفوع'}</button>`;
   return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
     <div class="row" style="border:0;padding:0">

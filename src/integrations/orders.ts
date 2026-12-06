@@ -113,6 +113,40 @@ export async function listOrders(cfg: IntegrationConfig): Promise<Order[]> {
   return Array.isArray(data) ? (data as Array<Record<string, unknown>>).map(normalize) : [];
 }
 
+/** هل قبل الموظف هذا الطلب محلياً؟ */
+export const isAccepted = (accepted: string[], number: string): boolean => accepted.includes(number);
+
+/** الطلبات الأحدث من وقت معلوم (لاكتشاف الجديد عند الاستلام في الخلفية) */
+export function ordersAfter(orders: Order[], sinceIso: string): Order[] {
+  if (!sinceIso) return orders;
+  return orders.filter((o) => (o.createdAt || '') > sinceIso);
+}
+
+/** نغمة قصيرة + اهتزاز عند وصول طلب جديد (بيرفع انتباه الكاشير) */
+export function alertNewOrder(): void {
+  try {
+    navigator.vibrate?.([120, 60, 120]);
+  } catch {
+    /* غير مدعوم */
+  }
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = 880;
+    g.gain.value = 0.08;
+    o.connect(g).connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + 0.25);
+    window.setTimeout(() => void ctx.close().catch(() => undefined), 400);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
 /** تغيير حالة طلب — يُوضع في الطابور ثم يُرسَل (يعمل offline). */
 export async function setStatus(cfg: IntegrationConfig, number: string, status: OrderStatus): Promise<void> {
   await enqueue({ id: uuid(), kind: 'status', number, status, created: new Date().toISOString() });
