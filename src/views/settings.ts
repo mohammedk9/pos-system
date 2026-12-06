@@ -89,11 +89,34 @@ export function viewSettings(s: State): string {
     <label>${esc(t('zatca.secret'))}</label>
     <input id="z-secret" value="${esc(c.zatca.csidSecret ?? '')}" dir="ltr">
     ${hint('help.zatcaSecret')}
+    <div class="grid2">
+      <div><label>${esc(t('zatca.street'))}</label><input id="z-street" value="${esc(c.zatca.street ?? '')}">${hint('help.zatcaStreet')}</div>
+      <div><label>${esc(t('zatca.city'))}</label><input id="z-city" value="${esc(c.zatca.city ?? '')}"></div>
+    </div>
+    <div class="grid2">
+      <div><label>${esc(t('zatca.building'))}</label><input id="z-building" value="${esc(c.zatca.building ?? '')}" dir="ltr"></div>
+      <div><label>${esc(t('zatca.district'))}</label><input id="z-district" value="${esc(c.zatca.district ?? '')}"></div>
+    </div>
+    <div class="grid2">
+      <div><label>${esc(t('zatca.postal'))}</label><input id="z-postal" value="${esc(c.zatca.postal ?? '')}" dir="ltr"></div>
+      <div><label>${esc(t('zatca.crn'))}</label><input id="z-crn" value="${esc(c.zatca.crn ?? '')}" dir="ltr">${hint('help.zatcaCrn')}</div>
+    </div>
+    <label class="check"><input type="checkbox" id="z-clearance" ${c.zatca.clearance ? 'checked' : ''}> ${esc(t('zatca.clearance'))}</label>
+    ${hint('help.zatcaClearance')}
+    <label>${esc(t('zatca.complianceId'))}</label>
+    <input id="z-compid" value="${esc(c.zatca.complianceRequestId ?? '')}" dir="ltr">
+    ${hint('help.zatcaCompId')}
     <label>${esc(t('zatca.key'))}</label>
     <textarea id="z-key" dir="ltr" rows="4">${esc(c.zatca.privateKey)}</textarea>
     ${hint('help.zatcaKey')}
     <p class="warn">${esc(t('zatca.warn'))}</p>
     <p class="muted">${esc(t('zatca.hint'))}</p>
+    <div class="actions">
+      <button data-zcsr>${esc(t('zatca.genCsr'))}</button>
+      <button data-zcompliance>${esc(t('zatca.issueCompliance'))}</button>
+      <button data-zproduction>${esc(t('zatca.issueProduction'))}</button>
+    </div>
+    ${hint('help.zatcaOnboard')}
     <div class="actions">
       <button data-zprobe>${esc(t('zatca.probe'))}</button>
       <button data-zqr>${esc(t('zatca.qrPreview'))}</button>
@@ -125,6 +148,10 @@ export function viewSettings(s: State): string {
       <button data-int-logout>${esc(t('set.intLogout'))}</button>
     </div>`;
 
+  const goalsSec = `
+    ${hint('help.goals')}
+    <button data-goals>${esc(t('goals.edit'))}</button>`;
+
   const stock = `
     ${hint('help.stockCfg')}
     <label class="check"><input type="checkbox" id="stock-track" ${c.stock.track ? 'checked' : ''}> ${esc(t('set.stockTrack'))}</label>
@@ -155,6 +182,7 @@ export function viewSettings(s: State): string {
     ${sec(t('zatca.title'), zatca)}
     ${sec(t('set.integration'), integration)}
     ${sec(t('set.stock'), stock)}
+    ${sec(t('goals.title'), goalsSec)}
     ${sec(t('set.data'), data)}
   </div>
   ${receiptPanel(s)}

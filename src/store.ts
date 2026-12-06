@@ -61,6 +61,17 @@ export interface Invoice {
   /** سبب/وقت الإلغاء */
   voidReason?: string;
   voidAt?: string;
+  /** سلسلة الهاش: عدّاد الفواتير المتسلسل (ICV) وهاش السابقة (PIH) */
+  icv?: number;
+  pih?: string;
+  /** توقيع ECDSA على هاش الفاتورة (base64) والمفتاح العام SPKI (للـ QR) */
+  signature?: string;
+  publicKeyDerB64?: string;
+  /** نوع المستند: 388 مبسطة B2C (افتراضي) / 380 قياسية B2B */
+  docType?: string;
+  /** بيانات المشتري لـ B2B clearance (عند توفرها) */
+  buyerName?: string;
+  buyerVat?: string;
 }
 
 /** خيارات سلوك المخزون */
@@ -139,7 +150,7 @@ export type ZatcaEnv = 'off' | 'sandbox' | 'production';
 /** إعدادات الربط مع هيئة الزكاة والضريبة (الفاتورة الإلكترونية) */
 export interface ZatcaConfig {
   env: ZatcaEnv;
-  /** CSID (شهادة التشفير) بصيغة PEM */
+  /** CSID (binarySecurityToken) كما صدر من الهيئة — يُستخدم حرفياً في Basic auth */
   csid: string;
   /** مفتاح الخصوصي المقابل للشهادة (PEM) */
   privateKey: string;
@@ -153,6 +164,18 @@ export interface ZatcaConfig {
   sellerName: string;
   /** الرقم الضريبي للمنشأة */
   vatNumber: string;
+  /** بيانات عنوان البائع لـ UBL (اختيارية) */
+  street?: string;
+  building?: string;
+  city?: string;
+  district?: string;
+  postal?: string;
+  /** السجل التجاري (CRN) — اختياري */
+  crn?: string;
+  /** وضع الإرسال: 0 إبلاغ B2C، 1 اعتماد B2B clearance — الافتراضي 0 */
+  clearance?: boolean;
+  /** معرّف طلب الامتثال (requestID) — لاستبدال CSID الإنتاج لاحقاً */
+  complianceRequestId?: string;
 }
 
 export type AIProvider = 'off' | 'ollama' | 'openai' | 'claude' | 'openrouter' | 'custom';
@@ -180,6 +203,17 @@ export interface AIConfig {
   model: string;
   key: string;
   temperature: number;
+  /** حقول إضافية اختيارية تظهر لبعض المزودين (تُستخدم حيث يلزم) */
+  orgId?: string;
+  region?: string;
+  maxTokens?: number;
+}
+
+/** أهداف المبيعات (بالهللات، 0 = بلا هدف) */
+export interface GoalsConfig {
+  daily: number;
+  weekly: number;
+  monthly: number;
 }
 
 export interface Settings {
@@ -195,6 +229,7 @@ export interface Settings {
   offers: Offer[];
   integration: IntegrationConfig;
   stock: StockConfig;
+  goals: GoalsConfig;
 }
 
 export const DEFAULT_ZATCA: ZatcaConfig = {
@@ -246,6 +281,7 @@ export const DEFAULT_SETTINGS: Settings = {
   offers: [],
   integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true },
   stock: { track: true, allowOversell: false, lowAt: 5 },
+  goals: { daily: 0, weekly: 0, monthly: 0 },
 };
 
 export const money = (h: number) => `${(h / 100).toFixed(2)} ${CUR}`;
@@ -328,6 +364,7 @@ export function mergeSettings(raw: unknown): Settings {
     offers: Array.isArray(r.offers) ? r.offers : [],
     integration: { ...DEFAULT_SETTINGS.integration, ...(r.integration ?? {}) },
     stock: { ...DEFAULT_SETTINGS.stock, ...(r.stock ?? {}) },
+    goals: { ...DEFAULT_SETTINGS.goals, ...(r.goals ?? {}) },
   };
 }
 

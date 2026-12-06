@@ -30,6 +30,33 @@ export function zatcaQr(inv: Invoice, z: ZatcaConfig): string {
   return b64(parts);
 }
 
+/** QR المرحلة الثانية من فاتورة موقعة (يُفضَّل عند توفر signedXml) */
+export function zatcaQrPhase2(
+  inv: Invoice,
+  z: ZatcaConfig,
+  invoiceHashBase64: string,
+  signatureBase64: string,
+  publicKeyDer: Uint8Array,
+  certificateSignature?: Uint8Array,
+): string {
+  const stamp = saudiStamp(new Date(inv.ts));
+  const parts: number[][] = [
+    tlv(1, z.sellerName || ''),
+    tlv(2, z.vatNumber || ''),
+    tlv(3, stamp.iso),
+    tlv(4, (inv.total / 100).toFixed(2)),
+    tlv(5, ((inv.vat ?? 0) / 100).toFixed(2)),
+    tlv(6, invoiceHashBase64),
+    tlv(7, signatureBase64),
+  ];
+  const raw: number[] = [];
+  for (const p of parts) raw.push(...p);
+  const pushRaw = (tag: number, data: Uint8Array) => { raw.push(tag, data.length, ...data); };
+  pushRaw(8, publicKeyDer);
+  if (certificateSignature) pushRaw(9, certificateSignature);
+  return b64(raw);
+}
+
 /** محتوى QR بشكل مقروء (للفحص) */
 export const zatcaQrPlain = (inv: Invoice, z: ZatcaConfig): string =>
   [

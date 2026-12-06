@@ -60,32 +60,35 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* ===== شريط التبويبات (ثابت علوي) ===== */
+/* ===== شريط التبويبات (ثابت سفلي — أقرب ليد المستخدم) ===== */
 #tabs {
   display: flex;
-  gap: 4px;
-  padding: 8px 10px;
-  padding-top: calc(8px + env(safe-area-inset-top));
-  background: rgba(255, 255, 255, 0.85);
+  gap: 6px;
+  padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: saturate(180%) blur(12px);
   -webkit-backdrop-filter: saturate(180%) blur(12px);
-  border-bottom: 1px solid var(--line);
-  position: sticky;
-  top: 0;
-  z-index: 20;
+  border-top: 1px solid var(--line);
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
   overflow-x: auto;
   scrollbar-width: none;
+  box-shadow: 0 -6px 24px rgba(17, 20, 24, 0.08);
 }
 #tabs::-webkit-scrollbar { display: none; }
 #tabs button {
   flex: 1;
-  min-width: 72px;
-  padding: 10px 8px;
+  min-width: 76px;
+  min-height: 56px;
+  padding: 14px 10px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 0.92rem;
-  font-weight: 600;
+  font-size: 1.02rem;
+  font-weight: 700;
   border-radius: var(--radius-sm);
   font-family: inherit;
   cursor: pointer;
@@ -99,7 +102,7 @@ body {
 
 main {
   padding: 14px 12px;
-  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
   max-width: 1100px;
   margin: 0 auto;
 }
@@ -137,8 +140,9 @@ main {
 
 /* ===== الأزرار ===== */
 button {
-  padding: 11px 14px;
-  font-size: 1rem;
+  padding: 13px 16px;
+  min-height: 48px;
+  font-size: 1.05rem;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -157,7 +161,7 @@ button.primary {
   font-weight: 700;
 }
 button.primary:hover { background: #000; border-color: #000; }
-button.ghost { background: transparent; border-color: var(--line); font-size: 0.85rem; padding: 7px 12px; border-radius: 10px; font-weight: 600; }
+button.ghost { background: transparent; border-color: var(--line); font-size: 0.95rem; padding: 10px 14px; min-height: 44px; border-radius: 10px; font-weight: 600; }
 button.ghost:hover { background: var(--soft); }
 button:disabled { opacity: 0.5; cursor: progress; }
 .row {
@@ -188,8 +192,9 @@ button:disabled { opacity: 0.5; cursor: progress; }
 /* ===== الحقول ===== */
 input, select {
   width: 100%;
-  padding: 12px;
-  font-size: 1rem;
+  padding: 14px;
+  min-height: 50px;
+  font-size: 1.05rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -222,7 +227,7 @@ label.check input { width: auto; }
 .checks { display: flex; flex-direction: column; gap: 2px; }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.chip { padding: 6px 14px; font-size: 0.85rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--ink-2); font-weight: 600; }
+.chip { padding: 10px 16px; min-height: 44px; font-size: 0.95rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--ink-2); font-weight: 700; }
 .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
 .badge { background: var(--soft); border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 700; color: var(--ink-2); }
 
@@ -558,3 +563,18 @@ details.faq > summary { list-style: none; cursor: pointer; padding: 12px; font-w
 details.faq > summary::-webkit-details-marker { display: none; }
 details.faq .faq-body { padding: 0 12px 12px; color: var(--ink-2); line-height: 1.8; }
 .tab-badge { background: var(--err); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: .72rem; font-weight: 800; vertical-align: super; }
+
+/* ===== الأهداف + محادثة AI ===== */
+.goal-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; flex-wrap: wrap; }
+.goal-row .track { flex: 1; min-width: 120px; height: 10px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.goal-row .fill { height: 100%; background: var(--acc); border-radius: 999px; transition: width .3s ease; }
+.goal-row .fill.ok { background: var(--ok); }
+.goals-panel { margin-bottom: 14px; }
+.chat { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.chat .msg { max-width: 88%; padding: 12px 14px; border-radius: 14px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.chat .msg.user { align-self: flex-end; background: var(--ink); color: #fff; border-start-end-radius: 4px; }
+.chat .msg.bot { align-self: flex-start; background: var(--soft); color: var(--ink); border-start-start-radius: 4px; }
+.chat .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: .85rem; text-align: center; }
+.chat-form { display: flex; gap: 8px; margin-top: 10px; }
+.chat-form input { flex: 1; }
+.chat-form button { flex: none; }

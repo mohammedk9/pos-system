@@ -1,5 +1,5 @@
 import { Preferences } from '@capacitor/preferences';
-import { Expense, Invoice, Product, dayKey, expKey, invKey, load } from './store';
+import { Expense, GoalsConfig, Invoice, Product, dayKey, expKey, invKey, load } from './store';
 
 export interface Totals {
   count: number;
@@ -232,6 +232,23 @@ export async function listMonths(): Promise<string[]> {
   return [...set].sort().reverse();
 }
 
+/** آخر ICV وهاش فاتورة مسجلة (لسلسلة ZATCA) — 0/placeholder عند البداية */
+export async function lastChainHead(): Promise<{ icv: number; pih: string }> {
+  const { keys } = await Preferences.keys();
+  let best: { icv: number; pih: string } = { icv: 0, pih: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' };
+  for (const k of keys) {
+    if (!k.startsWith('inv:')) continue;
+    const day = k.slice(4);
+    const list = await loadInvoices(day);
+    for (const inv of list) {
+      if (inv.icv != null && inv.invoiceHash) {
+        if (inv.icv > best.icv) best = { icv: inv.icv, pih: inv.invoiceHash };
+      }
+    }
+  }
+  return best;
+}
+
 /** تحميل فواتير ومصروفات شهر كامل */
 export async function loadMonth(month: string): Promise<{ invoices: Invoice[]; expenses: Expense[] }> {
   const { keys } = await Preferences.keys();
@@ -255,6 +272,41 @@ export interface DayNet {
 }
 
 /** تفصيل صافي كل يوم (يوم واحد لكل تاريخ فيه فواتير) */
+/** تقدّم هدف واحد */
+export function goalProgress(actual: number, goal: number): { pct: number; reached: boolean; remaining: number } {
+  if (!goal || goal <= 0) return { pct: 0, reached: false, remaining: 0 };
+  const pct = Math.min(100, Math.round((actual / goal) * 100));
+  return { pct, reached: actual >= goal, remaining: Math.max(0, goal - actual) };
+}
+
+/** بداية الأسبوع (الأحد) بصيغة YYYY-MM-DD */
+export function weekStart(day: string): string {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() - d.getDay());
+  return dayKey(d);
+}
+
+/** بداية الشهر بصيغة YYYY-MM-DD */
+export function monthStart(day: string): string {
+  return `${day.slice(0, 7)}-01`;
+}
+
+/** مبيعات الفترات الثلاث من مجموعة فواتير + الأهداف */
+export function goalStats(
+  invoices: Invoice[],
+  day: string,
+  goals: GoalsConfig,
+): { daily: ReturnType<typeof goalProgress> & { actual: number; goal: number }; weekly: ReturnType<typeof goalProgress> & { actual: number; goal: number }; monthly: ReturnType<typeof goalProgress> & { actual: number; goal: number } } {
+  const ws = weekStart(day);
+  const ms = monthStart(day);
+  const sum = (list: Invoice[]) => activeInvoices(list).reduce((s, i) => s + i.total, 0);
+  const inWeek = invoices.filter((i) => dayKey(new Date(i.ts)) >= ws && dayKey(new Date(i.ts)) <= day);
+  const inMonth = invoices.filter((i) => dayKey(new Date(i.ts)) >= ms && dayKey(new Date(i.ts)) <= day);
+  const todayInv = invoices.filter((i) => dayKey(new Date(i.ts)) === day);
+  const mk = (actual: number, goal: number) => ({ actual, goal, ...goalProgress(actual, goal) });
+  return { daily: mk(sum(todayInv), goals.daily), weekly: mk(sum(inWeek), goals.weekly), monthly: mk(sum(inMonth), goals.monthly) };
+}
+
 export function dailyBreakdown(raw: Invoice[]): DayNet[] {
   const invoices = activeInvoices(raw);
   const map = new Map<string, DayNet>();

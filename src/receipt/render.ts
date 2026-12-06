@@ -22,7 +22,7 @@ import { drawCode128 } from './barcode';
 import { loadRiyal } from './riyal';
 import QRCode from 'qrcode';
 import type { Invoice, ZatcaConfig } from '../store';
-import { zatcaQr } from '../zatca/qr';
+import { zatcaQr, zatcaQrPhase2 } from '../zatca/qr';
 
 export interface ReceiptCopy {
   storeName: string;
@@ -209,7 +209,15 @@ export async function renderReceipt(
     // إن وُجد إعداد الهيئة نستخدم ترميز TLV المطابق للمواصفة
     const payload =
       zatca && cfg.qrMode === 'invoice'
-        ? zatcaQr(inv, zatca)
+        ? inv.signedXml && inv.invoiceHash && inv.signature && inv.publicKeyDerB64
+          ? zatcaQrPhase2(
+              inv,
+              zatca,
+              inv.invoiceHash,
+              inv.signature,
+              Uint8Array.from(atob(inv.publicKeyDerB64), (c) => c.charCodeAt(0)),
+            )
+          : zatcaQr(inv, zatca)
         : cfg.qrMode === 'url' && cfg.qrUrl
           ? cfg.qrUrl
           : `${inv.no}|${money(inv.total)}`;
@@ -321,7 +329,19 @@ async function renderThermal(
   if (cfg.showQR) {
     gap(pen, 6);
     const payload =
-      zatca && cfg.qrMode === 'invoice' ? zatcaQr(inv, zatca) : cfg.qrMode === 'url' && cfg.qrUrl ? cfg.qrUrl : `${inv.no}|${amt(inv.total)}`;
+      zatca && cfg.qrMode === 'invoice'
+        ? inv.signedXml && inv.invoiceHash && inv.signature && inv.publicKeyDerB64
+          ? zatcaQrPhase2(
+              inv,
+              zatca,
+              inv.invoiceHash,
+              inv.signature,
+              Uint8Array.from(atob(inv.publicKeyDerB64), (c) => c.charCodeAt(0)),
+            )
+          : zatcaQr(inv, zatca)
+        : cfg.qrMode === 'url' && cfg.qrUrl
+          ? cfg.qrUrl
+          : `${inv.no}|${amt(inv.total)}`;
     try {
       const qr = await loadImage(await QRCode.toDataURL(payload, { width: 220, margin: 0 }));
       ctx.drawImage(qr, (W - 220) / 2, pen.y, 220, 220);

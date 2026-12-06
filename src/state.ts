@@ -18,6 +18,9 @@ export interface State {
   aiText: string;
   aiBusy: boolean;
   aiError: string;
+  /** سجل محادثة النموذج في تبويب AI */
+  aiChat: Array<{ role: 'user' | 'bot'; text: string }>;
+  aiChatBusy: boolean;
   query: string; // بحث الأصناف
   cat: string; // قسم محدد
   /** ترتيب شاشة المنتجات */
@@ -90,10 +93,11 @@ export const state: State = {
       pos: '1',
     },
     ai: { provider: 'off', endpoint: 'http://localhost:11434', model: 'llama3.2', key: '', temperature: 0.4 },
-    zatca: { env: 'off', csid: '', privateKey: '', otp: '', sellerUuid: '', sellerName: '', vatNumber: '' },
+    zatca: { env: 'off', csid: '', privateKey: '', otp: '', sellerUuid: '', sellerName: '', vatNumber: '', street: '', building: '', city: '', district: '', postal: '', crn: '', clearance: false, complianceRequestId: '' },
     offers: [],
     integration: { enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true },
     stock: { track: true, allowOversell: false, lowAt: 5 },
+    goals: { daily: 0, weekly: 0, monthly: 0 },
   },
   products: [],
   cart: new Map(),
@@ -105,6 +109,8 @@ export const state: State = {
   aiText: '',
   aiBusy: false,
   aiError: '',
+  aiChat: [],
+  aiChatBusy: false,
   query: '',
   cat: '',
   prodSort: 'name',

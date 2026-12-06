@@ -46,6 +46,31 @@ function offersSection(s: State): string {
     ${cards || `<p class="muted">${esc(t('offers.empty'))}</p>`}`;
 }
 
+/** الحقول الخاصة المطلوبة لكل مزوّد على حدة */
+type ExtraField = { id: string; labelKey: string; hintKey: string; placeholder?: string; dir?: string };
+function providerFields(provider: string): ExtraField[] {
+  switch (provider) {
+    case 'openai':
+      return [{ id: 'ai-key', labelKey: 'ai.key', hintKey: 'help.aiKeyOpenAI', placeholder: 'sk-...' }];
+    case 'claude':
+      return [
+        { id: 'ai-key', labelKey: 'ai.key', hintKey: 'help.aiKeyClaude', placeholder: 'sk-ant-...' },
+        { id: 'ai-org', labelKey: 'ai.org', hintKey: 'help.aiOrg' },
+      ];
+    case 'openrouter':
+      return [{ id: 'ai-key', labelKey: 'ai.key', hintKey: 'help.aiKeyOpenRouter', placeholder: 'sk-or-...' }];
+    case 'custom':
+      return [
+        { id: 'ai-key', labelKey: 'ai.key', hintKey: 'help.aiKeyCustom', placeholder: 'اختياري لبعض الخوادم', dir: 'ltr' },
+        { id: 'ai-region', labelKey: 'ai.region', hintKey: 'help.aiRegion', placeholder: 'us-east-1' },
+      ];
+    case 'ollama':
+      return [{ id: 'ai-max', labelKey: 'ai.maxTokens', hintKey: 'help.aiMax', placeholder: '1024', dir: 'ltr' }];
+    default:
+      return [];
+  }
+}
+
 export function viewAI(s: State): string {
   const a = s.settings.ai;
   const needsKey = a.provider !== 'ollama' && a.provider !== 'off';
@@ -54,9 +79,21 @@ export function viewAI(s: State): string {
     : s.aiText
       ? `<div class="ai-out">${esc(s.aiText).replace(/\n/g, '<br>')}</div>`
       : `<p class="muted">${esc(t('ai.empty'))}</p>`;
+  const extras = providerFields(a.provider)
+    .map((f) => {
+      const cur = f.id === 'ai-org' ? (a.orgId ?? '') : f.id === 'ai-region' ? (a.region ?? '') : f.id === 'ai-max' ? (a.maxTokens ? String(a.maxTokens) : '') : a.key;
+      return `<label>${esc(t(f.labelKey))}</label>
+        <input id="${f.id}" type="${f.id === 'ai-key' ? 'password' : 'text'}" value="${esc(cur)}" dir="${f.dir ?? 'ltr'}" placeholder="${esc(f.placeholder ?? '')}" autocomplete="off">
+        ${hint(f.hintKey)}`;
+    })
+    .join('');
+
+  const chatHtml = s.aiChat.length
+    ? `<div class="chat">${s.aiChat.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join('')}</div>`
+    : `<p class="muted">${esc(t('ai.chatEmpty'))}</p>`;
 
   return `<section class="panel">
-    <h2>${esc(t('ai.title'))}</h2>
+    <h2>AI</h2>
     <label>${esc(t('ai.enable'))}</label>
     <select id="ai-provider">${providerOptions(a.provider)}</select>
     ${hint('help.aiProvider')}
@@ -66,7 +103,8 @@ export function viewAI(s: State): string {
     </div>
     ${hint('help.aiEndpoint')}
     ${hint('help.aiModel')}
-    ${needsKey ? `<label>${esc(t('ai.key'))}</label><input id="ai-key" type="password" value="${esc(a.key)}" dir="ltr" autocomplete="off">${hint('help.aiKey')}` : ''}
+    ${extras}
+    ${needsKey && !extras.includes('ai-key') ? `<label>${esc(t('ai.key'))}</label><input id="ai-key" type="password" value="${esc(a.key)}" dir="ltr" autocomplete="off">${hint('help.aiKey')}` : ''}
     <label>${esc(t('ai.temp'))} <span class="muted" id="ai-temp-v">${a.temperature.toFixed(2)}</span></label>
     <input type="range" id="ai-temp" min="0" max="1" step="0.05" value="${a.temperature}">
     ${hint('help.aiTemp')}
@@ -80,6 +118,14 @@ export function viewAI(s: State): string {
     ${s.aiError ? `<p class="warn">${esc(s.aiError)}</p>` : ''}
     ${s.aiText ? `<p class="muted">${esc(t('ai.cached'))}</p>` : ''}
     ${body}
+
+    <h2>${esc(t('ai.chatTitle'))}</h2>
+    ${hint('help.aiChat')}
+    ${chatHtml}
+    <div class="chat-form">
+      <input id="ai-chat-in" placeholder="${esc(t('ai.chatPh'))}" ${s.aiChatBusy ? 'disabled' : ''}>
+      <button class="primary" data-ai-chat ${s.aiChatBusy ? 'disabled' : ''}>${esc(s.aiChatBusy ? t('ai.running') : t('ai.send'))}</button>
+    </div>
 
     ${offersSection(s)}
   </section>`;

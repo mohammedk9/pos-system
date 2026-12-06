@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rank, totals, worst, idleProducts } from '../src/reports';
+import { rank, totals, worst, idleProducts, goalProgress, weekStart } from '../src/reports';
 import type { Expense, Invoice, Product } from '../src/store';
 
 const line = (id: number, nameAr: string, qty: number, price: number, cost: number) => ({
@@ -40,6 +40,15 @@ describe('totals', () => {
     expect(T.expenses).toBe(500);
     expect(T.profit).toBe(2800);
     expect(T.avg).toBe(2700);
+  });
+
+  it('computes goal progress and week start', () => {
+    expect(goalProgress(5000, 10000)).toEqual({ pct: 50, reached: false, remaining: 5000 });
+    expect(goalProgress(12000, 10000).reached).toBe(true);
+    expect(goalProgress(0, 0).pct).toBe(0);
+    // 2026-11-29 is a Sunday → week starts the same day
+    expect(weekStart('2026-11-29')).toBe('2026-11-29');
+    expect(weekStart('2026-12-02')).toBe('2026-11-29');
   });
 
   it('handles an empty day', () => {

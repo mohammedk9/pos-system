@@ -10,16 +10,16 @@ import QRCode from 'qrcode';
 import { t } from './i18n';
 import { addToCart, decFromCart } from './cart';
 import { loadProducts, persistProducts, removeProduct, upsertProduct, deductStock, restoreStock, stockShortage, categories as productCategories, categoryColor } from './products';
-import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth, activeInvoices, invoicesRange, shiftDay } from './reports';
+import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth, activeInvoices, invoicesRange, shiftDay, goalStats, lastChainHead } from './reports';
 import { nextNo, resetCounter } from './counter';
-import { esc, toast, modal, confirm, closeModal } from './ui/kit';
+import { esc, toast, modal, confirm, closeModal, celebrate } from './ui/kit';
 import { state } from './state';
 import type { Tab } from './state';
 import { applyLang, render as draw } from './render';
 import { productForm } from './views/products';
 import { doExport, doImport, pickLogo, onFileLogo } from './files';
 import { collectReceipt, paintPreview } from './preview';
-import { runAI, saveAI, runOffers, toggleOffer, removeOffer } from './ai-actions';
+import { runAI, saveAI, runOffers, toggleOffer, removeOffer, sendChat } from './ai-actions';
 import { bestOfferForCart } from './offers';
 import {
   createOrderForInvoice,
@@ -38,7 +38,9 @@ import {
 } from './integrations/orders';
 import { setupInstall } from './install';
 import { guideSeen, showTour, showHelp } from './guide';
-import { reportInvoice, probeGateway } from './zatca/client';
+import { reportInvoice, probeGateway, issueComplianceCsid, issueProductionCsid } from './zatca/client';
+import { generateCsr } from './zatca/csr';
+import { signInvoice, signedXmlBase64 } from './zatca/ubl';
 import { zatcaQr, zatcaQrPlain } from './zatca/qr';
 
 const val = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value.trim() ?? '';
@@ -208,6 +210,22 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
     discount,
     offerName: best?.name,
   };
+  // سلسلة ZATCA: ICV/PIH + توقيع UBL عند اكتمال الإعدادات
+  if (zatcaReady(state.settings.zatca)) {
+    try {
+      const head = await lastChainHead();
+      inv.icv = head.icv + 1;
+      inv.pih = head.pih;
+      const signed = await signInvoice(inv, state.settings.zatca, inv.icv, inv.pih);
+      inv.invoiceHash = signed.invoiceHash;
+      inv.signature = signed.signature;
+      inv.publicKeyDerB64 = btoa(String.fromCharCode(...signed.publicKeyDer));
+      inv.signedXml = signedXmlBase64(signed.xml);
+    } catch (e) {
+      inv.zatcaMsg = (e as Error).message;
+      inv.zatca = 'failed';
+    }
+  }
   state.invoices.push(inv);
   await save(`inv:${state.day}`, state.invoices); // الحفظ قبل الطباعة دائماً
   // خصم المخزون فوراً (الأصناف المتتبعة فقط)
@@ -241,6 +259,49 @@ async function checkout(pay: 'cash' | 'card'): Promise<void> {
   if (zatcaReady(state.settings.zatca)) void sendToZatca(inv);
   state.busy = false;
   render();
+  checkGoals();
+}
+
+/** كشف تحقيق هدف جديد بعد البيع والاحتفال به (مرة واحدة لكل فترة) */
+function checkGoals(): void {
+  const g = state.settings.goals;
+  if (!g.daily && !g.weekly && !g.monthly) return;
+  const st = goalStats(state.invoices, state.day, g);
+  const key = (k: string) => `goals:celebrated:${k}:${state.day}`;
+  const seen = (k: string) => localStorage.getItem(key(k)) === '1';
+  const flash = [
+    { k: 'daily', on: st.daily.reached, label: t('goals.dailyDone') },
+    { k: 'weekly', on: st.weekly.reached, label: t('goals.weeklyDone') },
+    { k: 'monthly', on: st.monthly.reached, label: t('goals.monthlyDone') },
+  ].find((x) => x.on && !seen(x.k));
+  if (!flash) return;
+  localStorage.setItem(key(flash.k), '1');
+  celebrate(t('goals.doneTitle'), flash.label);
+}
+
+/** نافذة تحرير الأهداف اليومية/الأسبوعية/الشهرية */
+function openGoals(): void {
+  const g = state.settings.goals;
+  const v = (n: number) => (n ? String(n / 100) : '');
+  modal({
+    title: t('goals.title'),
+    body: `<p class="muted">${esc(t('goals.hint'))}</p>
+      <label>${esc(t('goals.daily'))}</label><input id="g-day" value="${v(g.daily)}" inputmode="decimal" dir="ltr">
+      <label>${esc(t('goals.weekly'))}</label><input id="g-week" value="${v(g.weekly)}" inputmode="decimal" dir="ltr">
+      <label>${esc(t('goals.monthly'))}</label><input id="g-month" value="${v(g.monthly)}" inputmode="decimal" dir="ltr">`,
+    okLabel: t('common.save'),
+    onOk: async () => {
+      state.settings.goals = {
+        daily: toHalalas(val('g-day')),
+        weekly: toHalalas(val('g-week')),
+        monthly: toHalalas(val('g-month')),
+      };
+      await save('cfg', state.settings);
+      closeModal();
+      render();
+      toast(t('set.saved'));
+    },
+  });
 }
 
 /** تراجع عن آخر بيع: حذف الفاتورة + إعادة المخزون + استعادة السلة */
@@ -372,6 +433,14 @@ function readZatcaForm(): ZatcaConfig {
     csid: (document.getElementById('z-csid') as HTMLTextAreaElement)?.value.trim() ?? '',
     csidSecret: val('z-secret'),
     privateKey: (document.getElementById('z-key') as HTMLTextAreaElement)?.value.trim() ?? '',
+    street: val('z-street'),
+    building: val('z-building'),
+    city: val('z-city'),
+    district: val('z-district'),
+    postal: val('z-postal'),
+    crn: val('z-crn'),
+    clearance: (document.getElementById('z-clearance') as HTMLInputElement | null)?.checked ?? false,
+    complianceRequestId: val('z-compid'),
   };
 }
 
@@ -443,6 +512,72 @@ async function runZatcaProbe(): Promise<void> {
     okLabel: t('common.close'),
     onOk: () => closeModal(),
   });
+}
+
+/** توليد مفتاح + CSR محلياً وتعبئة الحقول */
+async function runZatcaCsr(): Promise<void> {
+  const z = readZatcaForm();
+  if (!z.vatNumber.trim() || !z.sellerName.trim()) {
+    return toast(state.settings.lang === 'en' ? 'Enter seller name and VAT number first' : 'أدخل اسم المنشأة والرقم الضريبي أولاً', true);
+  }
+  try {
+    const r = await generateCsr(
+      {
+        commonName: z.sellerName.trim(),
+        serialNumber: `1-CafePOS|2-POS|3-${z.sellerUuid || uuid()}`,
+        organizationIdentifier: z.vatNumber.trim(),
+        organizationUnitName: state.settings.receipt.pos || '1',
+        organizationName: z.sellerName.trim(),
+        countryName: 'SA',
+        invoiceType: z.clearance ? '1100' : '0100',
+        locationAddress: [z.street, z.building, z.city].filter(Boolean).join(' ') || 'Riyadh',
+        industryBusinessCategory: 'Cafe',
+      },
+      z.env === 'production' ? 'production' : 'sandbox',
+    );
+    const keyEl = document.getElementById('z-key') as HTMLTextAreaElement | null;
+    if (keyEl) keyEl.value = r.privateKeyPem;
+    await save('zatca:csr', r.csrBase64);
+    toast(t('zatca.csrDone'));
+  } catch (e) {
+    toast((e as Error).message, true);
+  }
+}
+
+/** إصدار شهادة امتثال من CSR محفوظ + OTP */
+async function runZatcaCompliance(): Promise<void> {
+  const z = readZatcaForm();
+  const csr = await load<string>('zatca:csr', '');
+  if (!csr) return toast(t('zatca.needCsr'), true);
+  if (!z.otp.trim()) return toast(t('zatca.needOtp'), true);
+  const r = await issueComplianceCsid(z, csr);
+  if (!r.ok || !r.binarySecurityToken) {
+    return toast(`${t('zatca.failed')}: ${r.message}`, true);
+  }
+  const csidEl = document.getElementById('z-csid') as HTMLTextAreaElement | null;
+  if (csidEl) csidEl.value = r.binarySecurityToken;
+  const secEl = document.getElementById('z-secret') as HTMLInputElement | null;
+  if (secEl && r.secret) secEl.value = r.secret;
+  const idEl = document.getElementById('z-compid') as HTMLInputElement | null;
+  if (idEl && r.requestID) idEl.value = r.requestID;
+  toast(t('zatca.complianceDone'));
+}
+
+/** إصدار شهادة إنتاج من طلب امتثال ناجح */
+async function runZatcaProduction(): Promise<void> {
+  const z = readZatcaForm();
+  const compId = (z.complianceRequestId || '').trim();
+  if (!compId) return toast(t('zatca.needCompId'), true);
+  if (!z.csid.trim() || !z.csidSecret?.trim()) return toast(t('zatca.needComplianceCreds'), true);
+  const r = await issueProductionCsid(z, compId, z.csid, z.csidSecret);
+  if (!r.ok || !r.binarySecurityToken) {
+    return toast(`${t('zatca.failed')}: ${r.message}`, true);
+  }
+  const csidEl = document.getElementById('z-csid') as HTMLTextAreaElement | null;
+  if (csidEl) csidEl.value = r.binarySecurityToken;
+  const secEl = document.getElementById('z-secret') as HTMLInputElement | null;
+  if (secEl && r.secret) secEl.value = r.secret;
+  toast(t('zatca.productionDone'));
 }
 
 /** معاينة رمز QR لفاتورة تجريبية — للتحقق قبل الطباعة */
@@ -777,6 +912,10 @@ document.addEventListener('click', async (ev) => {
     showHelp();
     return;
   }
+  if (d.goals !== undefined) {
+    openGoals();
+    return;
+  }
   if (d.tour !== undefined) {
     showTour();
     return;
@@ -912,8 +1051,12 @@ document.addEventListener('click', async (ev) => {
   }
   if (d.zprobe !== undefined) return void (await runZatcaProbe());
   if (d.zqr !== undefined) return void (await showZatcaQr());
+  if (d.zcsr !== undefined) return void (await runZatcaCsr());
+  if (d.zcompliance !== undefined) return void (await runZatcaCompliance());
+  if (d.zproduction !== undefined) return void (await runZatcaProduction());
   if (d.aiRun !== undefined) return void (await runAI());
   if (d.aiSave !== undefined) return void (await saveAI());
+  if (d.aiChat !== undefined) return void (await sendChat());
   if (d.aiOffers !== undefined) return void (await runOffers());
   if (d.toggleOffer) return void (await toggleOffer(d.toggleOffer, d.active === '1'));
   if (d.delOffer) return void (await removeOffer(d.delOffer));
@@ -954,6 +1097,24 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (d.osubmit !== undefined) return void (await submitOrder());
+});
+
+document.addEventListener('keydown', (ev) => {
+  const el = ev.target as HTMLInputElement;
+  if (el.id === 'ai-chat-in' && ev.key === 'Enter') {
+    ev.preventDefault();
+    void sendChat();
+  }
+});
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target as HTMLInputElement;
+  if (el.id === 'ai-provider') {
+    void (async () => {
+      await saveAI();
+      render();
+    })();
+  }
 });
 
 document.addEventListener('input', (ev) => {

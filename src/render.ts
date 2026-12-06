@@ -40,7 +40,7 @@ export function render(s: State): void {
     sell: t('tab.sell'),
     products: t('tab.products'),
     acct: t('tab.acct'),
-    ai: t('tab.ai'),
+    ai: 'AI',
     settings: t('tab.settings'),
     orders: t('tab.orders'),
     incoming: t('tab.incoming'),

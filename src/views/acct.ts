@@ -2,7 +2,7 @@ import { State } from '../state';
 import { money } from '../store';
 import { t } from '../i18n';
 import { esc, hBarChart, emptyState } from '../ui/kit';
-import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory, periodDelta } from '../reports';
+import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory, periodDelta, goalStats } from '../reports';
 
 export function viewAcct(s: State): string {
   const src = s.period === 'today' ? s.invoices : s.periodInvoices;
@@ -164,8 +164,16 @@ export function viewAcct(s: State): string {
     })
     .join('');
 
+  const gs = goalStats(s.period === 'today' ? s.invoices : s.periodInvoices, s.day, s.settings.goals);
+  const goalsBar = (label: string, g: (typeof gs)['daily']) =>
+    g.goal > 0
+      ? `<div class="goal-row"><span>${esc(label)}</span><div class="track"><div class="fill ${g.reached ? 'ok' : ''}" style="width:${g.pct}%"></div></div><b>${g.reached ? '🎉' : `${g.pct}%`}</b><span class="muted">${money(g.actual)} / ${money(g.goal)}</span></div>`
+      : '';
+
   return `<div class="report">
     <section class="panel report-hero">
+      ${goalsBar(t('goals.daily'), gs.daily)}${goalsBar(t('goals.weekly'), gs.weekly)}${goalsBar(t('goals.monthly'), gs.monthly)}
+      <div class="actions"><button data-goals>${esc(t('goals.edit'))}</button></div>
       <div class="section-head">
         <h2>${esc(t('rep.daily'))} <span class="badge soft mono">${esc(s.day)}</span></h2>
         <span class="muted">${esc(periodLabel + periodSub)}</span>

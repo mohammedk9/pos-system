@@ -5,7 +5,7 @@ import { calc } from '../vat';
 import { money } from '../store';
 import { t } from '../i18n';
 import { esc, emptyState, emptyAction } from '../ui/kit';
-import { activeInvoices } from '../reports';
+import { activeInvoices, goalStats } from '../reports';
 import { setupBar } from '../guide';
 import { categories, searchProducts, categoryColor, isTracked } from '../products';
 
@@ -72,7 +72,18 @@ export function viewSell(s: State): string {
   // شريط ملخّص اليوم (عدد الفواتير + الإجمالي) — الملغاة مستثناة
   const dayCount = activeInvoices(s.invoices).length;
   const dayTotal = activeInvoices(s.invoices).reduce((a, i) => a + i.total, 0);
-  const summary = `<div class="daybar">
+  const gs = goalStats(s.invoices, s.day, s.settings.goals);
+  const goalBar = (label: string, g: (typeof gs)['daily']) =>
+    g.goal > 0
+      ? `<div class="goal-row"><span>${esc(label)}</span><div class="track"><div class="fill ${g.reached ? 'ok' : ''}" style="width:${g.pct}%"></div></div><b>${g.reached ? '🎉' : `${g.pct}%`}</b></div>`
+      : '';
+  const goalsHtml =
+    s.settings.goals.daily > 0 || s.settings.goals.weekly > 0 || s.settings.goals.monthly > 0
+      ? `<div class="panel goals-panel"><h2>${esc(t('goals.title'))}</h2>
+          ${goalBar(t('goals.daily'), gs.daily)}${goalBar(t('goals.weekly'), gs.weekly)}${goalBar(t('goals.monthly'), gs.monthly)}
+          <button class="ghost" data-goals>${esc(t('goals.edit'))}</button></div>`
+      : `<button class="ghost" data-goals>🎯 ${esc(t('goals.set'))}</button>`;
+  const summary = `${goalsHtml}<div class="daybar">
     <div class="stat"><span class="k">${esc(t('acct.count'))}</span><b>${dayCount}</b></div>
     <div class="stat"><span class="k">${esc(t('acct.sales'))}</span><b>${money(dayTotal)}</b></div>
     <div class="stat"><span class="k">${esc(t('common.qty'))}</span><b>${cartQty(cart)}</b></div>

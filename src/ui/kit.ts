@@ -74,6 +74,21 @@ export function confirm(title: string, onOk: () => void | Promise<void>): void {
   modal({ title, body: `<p class="muted">${esc(t('common.confirm'))}؟</p>`, okLabel: t('common.delete'), onOk });
 }
 
+/** نافذة احتفال عند تحقيق هدف (أيقونة كبيرة 🎉) */
+export function celebrate(title: string, body: string): void {
+  modal({
+    title,
+    body: `<div style="text-align:center;padding:6px 0"><div style="font-size:3.2rem;line-height:1">🎉</div><p style="font-size:1.05rem;font-weight:700;margin:8px 0 2px">${esc(body)}</p></div>`,
+    okLabel: t('common.close'),
+    onOk: () => closeModal(),
+  });
+  try {
+    navigator.vibrate?.([150, 80, 150, 80, 250]);
+  } catch {
+    /* غير مدعوم */
+  }
+}
+
 /** مخطط أعمدة عمودية قابل للتمرير أفقياً (أسماء/أرقام غير متداخلة) */
 export function hBarChart(items: { label: string; value: number }[], height = 120): string {
   const max = Math.max(1, ...items.map((i) => i.value));

@@ -9,11 +9,21 @@ import { Invoice, Line, ZatcaConfig, money, saudiStamp, uuid } from '../store';
  */
 export const ZATCA_HOST = 'https://gw-fatoora.zatca.gov.sa/e-invoicing';
 
+/** قاعدة كل بيئة (developer-portal للتجريبي، core للإنتاج) */
+export const ZATCA_BASES = {
+  sandbox: `${ZATCA_HOST}/developer-portal`,
+  production: `${ZATCA_HOST}/core`,
+} as const;
+
 /** نقاط النهاية الرسمية — Reporting للفاتورة المبسطة (B2C) */
 export const ZATCA_ENDPOINTS = {
-  sandbox: `${ZATCA_HOST}/developer-portal/invoices/reporting/single`,
-  // لم أتمكن من التحقق من مسار الإنتاج بمصدر رسمي مباشر؛ مبني على جدول البيئات.
-  production: `${ZATCA_HOST}/core/invoices/reporting/single`,
+  sandbox: `${ZATCA_BASES.sandbox}/invoices/reporting/single`,
+  production: `${ZATCA_BASES.production}/invoices/reporting/single`,
+} as const;
+
+export const ZATCA_CLEARANCE = {
+  sandbox: `${ZATCA_BASES.sandbox}/invoices/clearance/single`,
+  production: `${ZATCA_BASES.production}/invoices/clearance/single`,
 } as const;
 
 /** v1 (الفاتورة المبسطة) = 388 */
@@ -150,6 +160,20 @@ export interface ZatcaResult {
   pending?: boolean;
 }
 
+function contradictsSuccess(vr: unknown): boolean {
+  if (vr == null) return false;
+  if (typeof vr !== 'object' || Array.isArray(vr)) return true;
+  const block = vr as { status?: unknown; errorMessages?: unknown; erroMessages?: unknown };
+  const st = String(block.status ?? '').toUpperCase();
+  if (st !== 'PASS' && st !== 'WARNING') return true;
+  for (const f of [block.errorMessages, block.erroMessages]) {
+    if (f == null) continue;
+    if (!Array.isArray(f)) return true;
+    if (f.length > 0) return true;
+  }
+  return false;
+}
+
 /**
  * ترميز base64 لسلسلة UTF-8.
  * بديل `unescape(encodeURIComponent(x))` — كلتاهما مهجورتان، وTextEncoder
@@ -191,66 +215,80 @@ function describeResponse(status: number, text: string): string {
   return `${status}: ${detail}${hint}`;
 }
 
-/**
- * يرسل فاتورة مبسّطة إلى الهيئة عبر `/invoices/reporting/single`.
- *
- * الهيئة تطلب جسم `{ invoiceHash, uuid, invoice }` حيث `invoice` مستند
- * UBL 2.1 موقّع رقمياً بترميز base64. هذا التطبيق لا يولّد XML ولا يوقّع،
- * لذلك نتحقق من وجود المستند الموقّع أولاً ونرفض بوضوح بدونه.
- */
-export async function reportInvoice(inv: Invoice, z: ZatcaConfig): Promise<ZatcaResult> {
-  if (z.env === 'off') return { ok: false, message: 'الربط متوقف' };
-  if (!inv.signedXml || !inv.invoiceHash) {
-    return {
-      ok: false,
-      pending: true,
-      message: 'لا يوجد مستند UBL 2.1 موقّع للفاتورة — الإرسال يتطلب invoiceHash + XML بترميز base64',
-    };
-  }
-  if (!z.csid.trim() || !z.csidSecret?.trim()) {
-    return { ok: false, message: 'يلزم binarySecurityToken والسر (secret) الصادران من الهيئة' };
-  }
+interface SubmitBody { invoiceHash: string; uuid: string; invoice: string }
 
-  const url = ZATCA_ENDPOINTS[z.env === 'sandbox' ? 'sandbox' : 'production'];
+async function submitToZatca(
+  url: string,
+  body: SubmitBody,
+  z: ZatcaConfig,
+  mode: 'reporting' | 'clearance',
+): Promise<ZatcaResult> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
     'Accept-Version': ACCEPT_VERSION,
-    // 0 = إبلاغ (reporting)، 1 = اعتماد (clearance)
-    'Clearance-Status': '0',
-    'Accept-Language': 'ar',
+    'Clearance-Status': mode === 'clearance' ? '1' : '0',
+    'Accept-Language': 'en',
     Authorization: authHeader(z),
   };
-
-  const body = JSON.stringify({
-    invoiceHash: inv.invoiceHash,
-    uuid: inv.uuid,
-    invoice: inv.signedXml, // base64 لـ XML
-  });
-
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 30_000);
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
   try {
-    const res = await fetch(url, { method: 'POST', headers, body, signal: ctrl.signal });
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const text = await res.text();
     if (!res.ok) return { ok: false, message: describeResponse(res.status, text), raw: text };
-
-    // 200/202: نتحقق من الحالة الفعلية لا من كود HTTP وحده
-    try {
-      const parsed = JSON.parse(text) as { reportingStatus?: string };
-      if (parsed.reportingStatus && parsed.reportingStatus !== 'REPORTED') {
-        return { ok: false, message: describeResponse(res.status, text), raw: text };
-      }
-    } catch {
-      /* رد غير JSON مع 2xx: نعتبره نجاحاً ونحفظ النص */
+    let parsed: { reportingStatus?: string; clearanceStatus?: string; validationResults?: unknown; clearedInvoice?: string } = {};
+    try { parsed = JSON.parse(text) as typeof parsed; } catch { /* 2xx غير JSON */ }
+    if (contradictsSuccess(parsed.validationResults)) {
+      return { ok: false, message: describeResponse(res.status, text), raw: text };
     }
-    return { ok: true, message: text.slice(0, 300) || 'OK', raw: text };
+    if (mode === 'reporting' && parsed.reportingStatus && parsed.reportingStatus !== 'REPORTED') {
+      return { ok: false, message: describeResponse(res.status, text), raw: text };
+    }
+    if (mode === 'clearance' && parsed.clearanceStatus && parsed.clearanceStatus !== 'CLEARED') {
+      return { ok: false, message: describeResponse(res.status, text), raw: text };
+    }
+    return { ok: true, message: text.slice(0, 300) || 'OK', raw: text, reference: parsed.clearedInvoice ? 'cleared' : undefined };
   } catch (e) {
-    const msg = (e as Error).name === 'AbortError' ? 'انتهت المهلة (30 ثانية)' : (e as Error).message || 'network error';
+    const msg = (e as Error).name === 'AbortError' ? 'انتهت المهلة (90 ثانية)' : (e as Error).message || 'network error';
     return { ok: false, message: msg };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** إبلاغ فاتورة مبسطة B2C إلى الهيئة */
+export async function reportToZatca(inv: Invoice, z: ZatcaConfig): Promise<ZatcaResult> {
+  if (!inv.signedXml || !inv.invoiceHash) {
+    return { ok: false, pending: true, message: 'لا يوجد مستند UBL 2.1 موقّع للفاتورة — وقّع أولاً' };
+  }
+  if (!z.csid.trim() || !z.csidSecret?.trim()) {
+    return { ok: false, message: 'يلزم binarySecurityToken والسر (secret) الصادران من الهيئة' };
+  }
+  const url = ZATCA_ENDPOINTS[z.env === 'sandbox' ? 'sandbox' : 'production'];
+  return submitToZatca(url, { invoiceHash: inv.invoiceHash, uuid: inv.uuid, invoice: inv.signedXml }, z, 'reporting');
+}
+
+/** اعتماد فاتورة قياسية B2B لدى الهيئة */
+export async function clearInvoice(inv: Invoice, z: ZatcaConfig): Promise<ZatcaResult> {
+  if (!inv.signedXml || !inv.invoiceHash) {
+    return { ok: false, pending: true, message: 'لا يوجد مستند UBL 2.1 موقّع للفاتورة — وقّع أولاً' };
+  }
+  if (!z.csid.trim() || !z.csidSecret?.trim()) {
+    return { ok: false, message: 'يلزم binarySecurityToken والسر (secret) الصادران من الهيئة' };
+  }
+  const url = ZATCA_CLEARANCE[z.env === 'sandbox' ? 'sandbox' : 'production'];
+  return submitToZatca(url, { invoiceHash: inv.invoiceHash, uuid: inv.uuid, invoice: inv.signedXml }, z, 'clearance');
+}
+
+/**
+ * واجهة توافق: إبلاغ أو اعتماد حسب نوع المستند وإعداد clearance.
+ */
+export async function reportInvoice(inv: Invoice, z: ZatcaConfig): Promise<ZatcaResult> {
+  if (z.env === 'off') return { ok: false, message: 'الربط متوقف' };
+  const isB2B = (inv.docType || '388') === '380';
+  if (isB2B || z.clearance) return clearInvoice(inv, z);
+  return reportToZatca(inv, z);
 }
 
 /**
@@ -271,7 +309,7 @@ export async function probeGateway(z: ZatcaConfig): Promise<ZatcaResult> {
   if (z.csid.trim() && z.csidSecret?.trim()) headers.Authorization = authHeader(z);
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15_000);
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -289,11 +327,109 @@ export async function probeGateway(z: ZatcaConfig): Promise<ZatcaResult> {
     return { ok: true, message, raw: text };
   } catch (e) {
     const err = e as Error;
-    if (err.name === 'AbortError') return { ok: false, message: 'انتهت مهلة الفحص (15 ثانية) — تحقق من الشبكة' };
+    if (err.name === 'AbortError') return { ok: false, message: 'انتهت مهلة الفحص (90 ثانية) — تحقق من الشبكة' };
     return {
       ok: false,
       message: `لم يغادر الطلب المتصفح (${err.message}) — حجب CORS؛ شغّل الفحص داخل APK حيث يمر عبر الجسر الأصلي`,
     };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** إصدار شهادة امتثال من CSR + OTP (sandbox: OTP سحري من البوابة) */
+export async function issueComplianceCsid(
+  z: ZatcaConfig,
+  csrBase64: string,
+): Promise<{ ok: boolean; message: string; binarySecurityToken?: string; secret?: string; requestID?: string }> {
+  const base = ZATCA_BASES[z.env === 'sandbox' ? 'sandbox' : 'production'];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
+  try {
+    const res = await fetch(`${base}/compliance`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept-Version': ACCEPT_VERSION, OTP: (z.otp || '').trim() },
+      body: JSON.stringify({ csr: csrBase64 }),
+      signal: ctrl.signal,
+    });
+    const text = await res.text();
+    let j: { dispositionMessage?: string; binarySecurityToken?: string; secret?: string; requestID?: string | number } = {};
+    try { j = JSON.parse(text) as typeof j; } catch { /* غير JSON */ }
+    if (!res.ok || j.dispositionMessage !== 'ISSUED') {
+      return { ok: false, message: describeResponse(res.status, text) };
+    }
+    return { ok: true, message: 'ISSUED', binarySecurityToken: j.binarySecurityToken, secret: j.secret, requestID: j.requestID != null ? String(j.requestID) : undefined };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** إصدار شهادة إنتاج من طلب امتثال ناجح */
+export async function issueProductionCsid(
+  z: ZatcaConfig,
+  complianceRequestId: string,
+  complianceToken: string,
+  complianceSecret: string,
+): Promise<{ ok: boolean; message: string; binarySecurityToken?: string; secret?: string }> {
+  const base = ZATCA_BASES[z.env === 'sandbox' ? 'sandbox' : 'production'];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
+  try {
+    const res = await fetch(`${base}/production/csids`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept-Version': ACCEPT_VERSION,
+        Authorization: `Basic ${toBase64(`${complianceToken.trim()}:${complianceSecret.trim()}`)}`,
+      },
+      body: JSON.stringify({ compliance_request_id: complianceRequestId }),
+      signal: ctrl.signal,
+    });
+    const text = await res.text();
+    let j: { dispositionMessage?: string; binarySecurityToken?: string; secret?: string } = {};
+    try { j = JSON.parse(text) as typeof j; } catch { /* غير JSON */ }
+    if (!res.ok || j.dispositionMessage !== 'ISSUED') {
+      return { ok: false, message: describeResponse(res.status, text) };
+    }
+    return { ok: true, message: 'ISSUED', binarySecurityToken: j.binarySecurityToken, secret: j.secret };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** تقديم مستند فحص امتثال (فاتورة/إشعار) بشهادة الامتثال */
+export async function submitComplianceInvoice(
+  z: ZatcaConfig,
+  body: SubmitBody,
+  complianceToken: string,
+  complianceSecret: string,
+): Promise<ZatcaResult> {
+  const base = ZATCA_BASES[z.env === 'sandbox' ? 'sandbox' : 'production'];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
+  try {
+    const res = await fetch(`${base}/compliance/invoices`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept-Version': ACCEPT_VERSION,
+        Authorization: `Basic ${toBase64(`${complianceToken.trim()}:${complianceSecret.trim()}`)}`,
+      },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const text = await res.text();
+    if (!res.ok) return { ok: false, message: describeResponse(res.status, text), raw: text };
+    let parsed: { validationResults?: unknown } = {};
+    try { parsed = JSON.parse(text) as typeof parsed; } catch { /* */ }
+    if (contradictsSuccess(parsed.validationResults)) return { ok: false, message: describeResponse(res.status, text), raw: text };
+    return { ok: true, message: text.slice(0, 300) || 'OK', raw: text };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
   } finally {
     clearTimeout(timer);
   }
