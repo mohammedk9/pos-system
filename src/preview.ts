@@ -29,12 +29,18 @@ export function collectReceipt(): void {
   set('copies', g('r-copies') === '1' ? 1 : 2);
   set('showLogo', chk('r-showlogo'));
   set('showQR', chk('r-showqr'));
+  set('showPromoQR', chk('r-showpromoqr'));
   set('showDate', chk('r-showdate'));
   set('showPay', chk('r-showpay'));
 
   const mode = document.getElementById('r-qrMode') as HTMLSelectElement | null;
   if (mode) set('qrMode', mode.value as typeof r.qrMode);
   if (r.qrMode === 'url') set('qrUrl', g('r-qrUrl'));
+  // الباركود التسويقي: تُقرأ حقوله فقط عند ظهورها (حتى لا يُمسح الرابط عند إيقاف الخيار مؤقتاً)
+  const promoUrl = document.getElementById('r-promoQrUrl') as HTMLInputElement | null;
+  if (promoUrl) set('promoQrUrl', promoUrl.value.trim());
+  const promoText = document.getElementById('r-promoQrText') as HTMLInputElement | null;
+  if (promoText) set('promoQrText', promoText.value.trim());
 }
 
 /** فاتورة تجريبية للمعاينة */

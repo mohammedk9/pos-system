@@ -138,6 +138,10 @@ export interface ReceiptConfig {
   showQR: boolean;
   qrMode: QrMode;
   qrUrl: string; // يُستخدم عندما qrMode = url
+  /** باركود تسويقي ثابت لكل الفواتير (لا علاقة له ببيانات الفاتورة) */
+  showPromoQR: boolean;
+  promoQrUrl: string; // محتوى الباركود التسويقي (رابط/نص ثابت)
+  promoQrText: string; // نص اختياري تحت الباركود التسويقي
   template: Template;
   lang: ReceiptLang;
   fontScale: number; // 0.8 .. 1.4
@@ -289,6 +293,9 @@ export const DEFAULT_RECEIPT: ReceiptConfig = {
   showQR: false,
   qrMode: 'invoice',
   qrUrl: '',
+  showPromoQR: false,
+  promoQrUrl: '',
+  promoQrText: '',
   template: 'thermal',
   lang: 'ar',
   fontScale: 1,

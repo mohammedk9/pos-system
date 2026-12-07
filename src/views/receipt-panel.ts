@@ -97,6 +97,7 @@ export function receiptPanel(s: State): string {
       <div class="checks">
         <label class="check"><input type="checkbox" id="r-showlogo" ${r.showLogo ? 'checked' : ''}> ${esc(t('set.logo'))}</label>
         <label class="check"><input type="checkbox" id="r-showqr" ${r.showQR ? 'checked' : ''}> ${esc(t('set.showQR'))}</label>
+        <label class="check"><input type="checkbox" id="r-showpromoqr" ${r.showPromoQR ? 'checked' : ''}> ${esc(t('set.showPromoQR'))}</label>
         <label class="check"><input type="checkbox" id="r-showdate" ${r.showDate ? 'checked' : ''}> ${esc(t('set.showDate'))}</label>
         <label class="check"><input type="checkbox" id="r-showpay" ${r.showPay ? 'checked' : ''}> ${esc(t('set.showPay'))}</label>
       </div>
@@ -104,6 +105,7 @@ export function receiptPanel(s: State): string {
     ${hint('help.logoWidth')}
     ${hint('help.showLogo')}
     ${hint('help.showQR')}
+    ${hint('help.showPromoQR')}
     ${hint('help.showDate')}
     ${hint('help.showPay')}
 
@@ -125,6 +127,16 @@ export function receiptPanel(s: State): string {
              }
              ${hint('help.qrMode')}
            </div>`
+        : ''
+    }
+
+    ${
+      r.showPromoQR
+        ? `<div class="grid2">
+             <div><label>${esc(t('set.promoQrUrl'))}</label><input id="r-promoQrUrl" value="${esc(r.promoQrUrl)}" dir="ltr" placeholder="https://..."></div>
+             <div><label>${esc(t('set.promoQrText'))}</label><input id="r-promoQrText" value="${esc(r.promoQrText)}" placeholder="${esc(t('inv.promoQr'))}"></div>
+           </div>
+           ${hint('help.promoQr')}`
         : ''
     }
 

@@ -56,6 +56,7 @@ export interface ReceiptCopy {
   products: string;
   subtotal: string;
   note: string;
+  promoQr: string;
 }
 
 export function copyFor(cfg: ReceiptConfig, t: (k: string) => string): ReceiptCopy {
@@ -92,6 +93,7 @@ export function copyFor(cfg: ReceiptConfig, t: (k: string) => string): ReceiptCo
     products: t('inv.products'),
     subtotal: t('inv.subtotal'),
     note: t('inv.note'),
+    promoQr: t('inv.promoQr'),
   };
 }
 
@@ -126,6 +128,22 @@ function orderNoOf(inv: Invoice): string {
 /** منسّق المبلغ (رقم فقط) — رمز الريال يُ رسم كصورة بجانبه */
 function moneyCur(_lang: string) {
   return { amt: (halalas: number) => (halalas / 100).toFixed(2) };
+}
+
+/** باركود تسويقي ثابت لكل الفواتير (لا علاقة له برقم الفاتورة أو ZATCA) — يُرسم إن فُعّل ووُجد رابط. */
+async function drawPromoQr(cfg: ReceiptConfig, pen: Pen, c: ReceiptCopy, size: number): Promise<void> {
+  const url = cfg.promoQrUrl?.trim();
+  if (!cfg.showPromoQR || !url) return;
+  gap(pen, 8);
+  try {
+    const qr = await loadImage(await QRCode.toDataURL(url, { width: size, margin: 0 }));
+    pen.ctx.drawImage(qr, (W - size) / 2, pen.y, size, size);
+    pen.y += size + 10;
+  } catch {
+    /* الباركود التسويقي فشل: لا نكسر الفاتورة */
+    return;
+  }
+  center(pen, cfg.promoQrText?.trim() || c.promoQr, 20);
 }
 
 /** يرسم الفاتورة على Canvas according to cfg.template — نفس الدالة للمعاينة والطباعة */
@@ -233,6 +251,7 @@ export async function renderReceipt(
     }
     if (zatca && cfg.qrMode === 'invoice') center(pen, inv.uuid, 16);
   }
+  await drawPromoQr(cfg, pen, c, 200);
 
   // ===== التذييل =====
   gap(pen, 6);
@@ -353,6 +372,7 @@ async function renderThermal(
       /* QR فشل: لا نكسر الفاتورة */
     }
   }
+  await drawPromoQr(cfg, pen, c, 180);
   gap(pen, 6);
   drawCode128(ctx, inv.no, W / 2, Math.round(pen.y), W - PAD * 4, 120);
   pen.y += 132;
