@@ -1,6 +1,5 @@
-import { Preferences } from '@capacitor/preferences';
 import { state } from './state';
-import { Product, load, save } from './store';
+import { Product, load, saveSettings, stripSecrets, allKeys, mergeSettings, save } from './store';
 import { migrateProducts } from './store';
 import { toast } from './ui/kit';
 import { t } from './i18n';
@@ -33,22 +32,26 @@ export async function onFileLogo(file: File): Promise<void> {
   c.height = h;
   c.getContext('2d')!.drawImage(img, 0, 0, w, h);
   state.settings.receipt.logo = c.toDataURL('image/png');
-  await save('cfg', state.settings);
+  await saveSettings(state.settings);
   toast(t('set.saved'));
 }
 
-/** تصدير كل البيانات كنسخة JSON (مع استبعاد بيانات ربط تطبيق الانتظار) */
+/** تصدير كل البيانات كنسخة JSON (بلا أسرار ولا طابور مزامنة ولا مفتاح تشفير) */
 export async function doExport(): Promise<void> {
-  const { keys } = await Preferences.keys();
+  const keys = await allKeys();
   const dump: Record<string, unknown> = {};
   for (const k of keys) {
     if (k === 'orders:outbox') continue; // لا نُصدّر طابور المزامنة
+    if (k.startsWith('secrets:')) continue; // لا نُصدّر الأسرار المشفّرة ولا مفتاح الجهاز
     const v = await load<unknown>(k, null);
     if (k === 'cfg' && v && typeof v === 'object') {
-      // استبعاد بيانات الربط (رابط/مفتاح/إيميل/كلمة سر) من النسخة
-      (v as Record<string, unknown>).integration = {
+      // استبعاد كل الأسرار وبيانات ربط Supabase من النسخة الاحتياطية
+      const clean = stripSecrets(mergeSettings(v));
+      clean.integration = {
         enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true,
       };
+      dump[k] = clean;
+      continue;
     }
     dump[k] = v;
   }
@@ -67,10 +70,27 @@ export async function doImport(file: File): Promise<void> {
     const text = await file.text();
     const dump = JSON.parse(text) as Record<string, unknown>;
     const keepIntegration = state.settings.integration;
+    const keepSecrets = {
+      aiKey: state.settings.ai.key,
+      zatcaCsid: state.settings.zatca.csid,
+      zatcaPrivateKey: state.settings.zatca.privateKey,
+      zatcaOtp: state.settings.zatca.otp,
+      zatcaCsidSecret: state.settings.zatca.csidSecret ?? '',
+      supabasePassword: state.settings.integration.password,
+    };
     for (const [k, v] of Object.entries(dump)) {
       if (k === 'orders:outbox') continue;
+      if (k.startsWith('secrets:')) continue; // لا نستورد أسراراً من ملف خارجي أبداً
       if (k === 'cfg' && v && typeof v === 'object') {
-        (v as Record<string, unknown>).integration = keepIntegration; // لا نستبدل بيانات الربط
+        const merged = mergeSettings(v);
+        merged.integration = keepIntegration; // لا نستبدل بيانات الربط
+        merged.ai.key = keepSecrets.aiKey;
+        merged.zatca.csid = keepSecrets.zatcaCsid;
+        merged.zatca.privateKey = keepSecrets.zatcaPrivateKey;
+        merged.zatca.otp = keepSecrets.zatcaOtp;
+        merged.zatca.csidSecret = keepSecrets.zatcaCsidSecret || undefined;
+        await saveSettings(merged);
+        continue;
       }
       await save(k, v);
     }

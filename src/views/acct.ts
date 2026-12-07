@@ -2,7 +2,7 @@ import { State } from '../state';
 import { money } from '../store';
 import { t } from '../i18n';
 import { esc, hBarChart, emptyState } from '../ui/kit';
-import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory, periodDelta, goalStats } from '../reports';
+import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory, periodDelta, goalStats, priceUpCandidates, stockTurnover } from '../reports';
 
 export function viewAcct(s: State): string {
   const src = s.period === 'today' ? s.invoices : s.periodInvoices;
@@ -62,8 +62,10 @@ export function viewAcct(s: State): string {
   const row = (label: string, value: string, cls = '') =>
     `<div class="row ${cls}"><span>${esc(label)}</span><b>${value}</b></div>`;
 
-  const kpi = (label: string, value: string, cls = ''): string =>
-    `<div class="kpi ${cls}"><span class="k">${esc(label)}</span><b>${value}</b></div>`;
+  const kpi = (label: string, value: string, cls = '', delta?: number): string =>
+    `<div class="kpi ${cls}"><span class="k">${esc(label)}</span><b>${value}</b>${
+      delta === undefined ? '' : `<span class="kpi-d ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span>`
+    }</div>`;
 
   const pnm = (p: { nameAr: string; nameEn: string }): string =>
     lang === 'en' ? p.nameEn || p.nameAr : p.nameAr || p.nameEn;
@@ -115,8 +117,8 @@ export function viewAcct(s: State): string {
         ? `<p class="muted">${esc(t('inv.ok'))} ✓</p>`
         : '';
 
-  const periodLabel =
-    s.period === 'today' ? t('common.today') : s.period === 'week' ? t('common.week') : s.period === 'month';
+  const periodLabel: string =
+    s.period === 'today' ? t('common.today') : s.period === 'week' ? t('common.week') : t('common.month');
   const periodSub = s.period === 'today' ? '' : ` · ${src.length} ${t('acct.count')}`;
   const PT = totals(s.prevInvoices, []);
   const delta = periodDelta(T, PT);
@@ -156,6 +158,7 @@ export function viewAcct(s: State): string {
         <span class="muted">${money(i.total)}</span>
         <span class="acts">
           <button class="ghost" data-view="${esc(key)}">${esc(t('sell.view'))}</button>
+          <button class="ghost" data-editinv="${esc(key)}">${esc(t('inv.edit'))}</button>
           <button class="ghost" data-reprint="${esc(key)}" ${i.voided ? 'disabled' : ''}>${esc(t('sell.reprint'))}</button>
           ${resend}
           ${i.voided ? '' : `<button class="ghost" data-void="${esc(key)}">${esc(t('sell.void'))}</button>`}
@@ -179,11 +182,12 @@ export function viewAcct(s: State): string {
         <span class="muted">${esc(periodLabel + periodSub)}</span>
       </div>
       <div class="kpi-grid">
-        ${kpi(t('rep.kpiSales'), money(T.sales), 'accent')}
-        ${kpi(t('rep.kpiCount'), String(T.count))}
-        ${kpi(t('rep.kpiAvg'), money(T.avg))}
-        ${kpi(t('rep.kpiNet'), money(T.profit), T.profit < 0 ? 'neg' : 'ok')}
+        ${kpi(t('rep.kpiSales'), money(T.sales), 'accent', delta.sales)}
+        ${kpi(t('rep.kpiCount'), String(T.count), '', delta.count)}
+        ${kpi(t('rep.kpiAvg'), money(T.avg), '', delta.avg)}
+        ${kpi(t('rep.kpiNet'), money(T.profit), T.profit < 0 ? 'neg' : 'ok', PT.count ? undefined : undefined)}
       </div>
+      <p class="muted vs-line">${esc(t('rep.vsPrev'))} · ${esc(s.period === 'today' ? t('rep.vsYesterday') : periodLabel)}: ${esc(t('rep.kpiSales'))} ${deltaTag(delta.sales)} · ${esc(t('rep.kpiCount'))} ${deltaTag(delta.count)}</p>
       <div class="kpi-grid sub">
         ${row(t('acct.cash'), money(T.cash))}
         ${row(t('acct.card'), money(T.card))}
@@ -210,6 +214,7 @@ export function viewAcct(s: State): string {
     </section>
 
     <section class="panel">
+      <div class="section-head"><h2>${esc(t('rep.salesSection'))}</h2><span class="badge soft">${esc(periodLabel)}</span></div>
       <div class="section-head"><h2>${esc(t('acct.top'))}</h2></div>
       <div class="chips">
         <button class="chip ${s.rankKey === 'qty' ? 'on' : ''}" data-rank="qty">${esc(t('acct.qtySold'))}</button>
@@ -222,7 +227,7 @@ export function viewAcct(s: State): string {
     </section>
 
     <section class="panel">
-      <div class="section-head"><h2>${esc(t('analytics.title'))}</h2></div>
+      <div class="section-head"><h2>${esc(t('rep.timeSection'))}</h2><span class="badge soft">${esc(t('analytics.title'))}</span></div>
       <p class="muted">${esc(t('analytics.peak'))}: <b>${esc(peakText)}</b></p>
       <label>${esc(t('analytics.hours'))}</label>
       ${hourChart}
@@ -243,6 +248,28 @@ export function viewAcct(s: State): string {
             )}</p>`
           : ''
       }
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><h2>${esc(t('acct.pricing'))}</h2></div>
+      ${(() => {
+        const ups = priceUpCandidates(src);
+        const turns = stockTurnover(s.products, src).slice(0, 5);
+        const upRows = ups
+          .map(
+            (r) =>
+              `<div class="row"><span class="nm">${esc(pnm(r))}<i>${esc(t('acct.margin'))} ${r.marginPct}% · ${money(r.avgPrice)}</i></span><b>${money(r.profit)}</b><span class="muted">${r.qty}</span></div>`,
+          )
+          .join('');
+        const turnRows = turns
+          .map(
+            (r) =>
+              `<div class="row"><span class="nm">${esc(pnm(r.product))}<i>${esc(t('acct.soldOf'))} ${r.soldQty}</i></span><b>${Math.round(r.ratio * 100)}%</b><span class="muted">${r.stockNow}</span></div>`,
+          )
+          .join('');
+        return `${ups.length ? `<h3 class="mini">${esc(t('acct.priceUp'))}</h3>${upRows}` : ''}
+      ${turns.length ? `<h3 class="mini">${esc(t('acct.turnover'))}</h3>${turnRows}` : ''}${!ups.length && !turns.length ? emptyState('📈', t('acct.pricing')) : ''}`;
+      })()}
     </section>
 
     <section class="panel">
@@ -271,7 +298,11 @@ export function viewAcct(s: State): string {
     </section>
 
     <section class="panel">
-      <div class="section-head"><h2>${esc(t('rep.invoices'))}</h2></div>
+      <div class="section-head"><h2>${esc(t('rep.invoices'))}</h2>${
+        src.filter((i) => i.zatca === 'failed' && !i.voided).length
+          ? `<span class="badge warn-badge">⚠ ${src.filter((i) => i.zatca === 'failed' && !i.voided).length} ${esc(t('rep.failedCount'))}</span>`
+          : ''
+      }</div>
       <div class="toolbar">
         <input id="inv-q" placeholder="${esc(t('rep.invSearchPh'))}" value="${esc(s.invQuery)}">
       </div>

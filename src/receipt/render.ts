@@ -55,6 +55,7 @@ export interface ReceiptCopy {
   pos: string;
   products: string;
   subtotal: string;
+  note: string;
 }
 
 export function copyFor(cfg: ReceiptConfig, t: (k: string) => string): ReceiptCopy {
@@ -90,6 +91,7 @@ export function copyFor(cfg: ReceiptConfig, t: (k: string) => string): ReceiptCo
     pos: t('inv.pos'),
     products: t('inv.products'),
     subtotal: t('inv.subtotal'),
+    note: t('inv.note'),
   };
 }
 
@@ -151,19 +153,19 @@ export async function renderReceipt(
   ctx.direction = rtl ? 'rtl' : 'ltr';
 
   const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  pen.y = 0; // بلا فراغ أبيض فوق الشعار
   const vat = (inv.mode ?? 'none') !== 'none';
 
   // ===== الترويسة =====
   if (tpl === 'modern') {
     ctx.fillRect(0, 0, W, Math.round(8 * cfg.fontScale));
-    gap(pen, 14);
+    gap(pen, 6);
   }
-  if (tpl !== 'modern') gap(pen, 8); // فاصل أبيض بسيط فوق الشعار
 
   if (cfg.showLogo && cfg.logo) {
     try {
       const img = await loadImage(cfg.logo);
-      drawLogo(pen, img, Math.min(cfg.logoWidth, W - PAD * 2), 360);
+      drawLogo(pen, img, Math.min(cfg.logoWidth, W - PAD * 2), 200);
     } catch {
       /* شعار تالف: نتجاهله */
     }
@@ -181,16 +183,17 @@ export async function renderReceipt(
   if (copyLabel) center(pen, copyLabel, 26, true);
   hr(pen, tpl !== 'classic');
 
-  // ===== بيانات الفاتورة =====
-  pair(pen, c.no, inv.no, 26, true);
-  if (cfg.showDate) pair(pen, c.date, dateStr(inv.ts, cfg.lang === 'en' ? 'en' : 'ar'));
-  if (cfg.showPay) pair(pen, inv.pay === 'card' ? c.card : c.cash, '', 22);
+  // ===== بيانات الفاتورة (مضغوطة) =====
+  pair(pen, c.no, inv.no, 22, true);
+  if (cfg.showDate) pair(pen, c.date, dateStr(inv.ts, cfg.lang === 'en' ? 'en' : 'ar'), 18);
+  if (cfg.showPay) pair(pen, inv.pay === 'card' ? c.card : c.cash, '', 18);
+  if (inv.extraNote?.trim()) pair(pen, c.note, inv.extraNote.trim(), 18);
   if (tpl !== 'minimal') hr(pen, true);
 
   // ===== الأصناف =====
   for (const it of inv.lines) {
     const name = cfg.lang === 'both' ? [it.nameAr, it.nameEn].filter(Boolean).join(' / ') : cfg.lang === 'en' ? it.nameEn || it.nameAr : it.nameAr || it.nameEn;
-    pair(pen, `${name}  ×${it.qty}`, money(it.qty * it.price), 24);
+    pair(pen, `${name}  ×${it.qty}`, money(it.qty * it.price), 26, true);
   }
   hr(pen, tpl === 'modern');
 
@@ -266,6 +269,7 @@ async function renderThermal(
   ctx.direction = rtl ? 'rtl' : 'ltr';
 
   const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  pen.y = 0; // بلا فراغ أبيض فوق الشعار
   try {
     pen.riyal = await loadRiyal();
   } catch {
@@ -275,39 +279,38 @@ async function renderThermal(
   const vat = (inv.mode ?? 'none') !== 'none';
   const subtotal = inv.lines.reduce((s, l) => s + l.qty * l.price, 0);
 
-  // ===== الترويسة (توسيط كامل) =====
-  gap(pen, 8); // فاصل أبيض بسيط فوق الشعار
+  // ===== الترويسة (مضغوطة: شعار بلا فراغ قبله، اسم سطر واحد) =====
   if (cfg.showLogo && cfg.logo) {
     try {
       const img = await loadImage(cfg.logo);
-      drawLogo(pen, img, Math.min(cfg.logoWidth, W - PAD * 2), 360);
+      drawLogo(pen, img, Math.min(cfg.logoWidth, W - PAD * 2), 200);
     } catch {
       /* شعار تالف: نتجاهله */
     }
   }
   const nameLine = [cfg.storeNameEn, cfg.storeName].filter(Boolean).join(' | ');
   if (nameLine) center(pen, nameLine, 20);
-  center(pen, vat ? c.invoice : c.receipt, 30, true);
-  if (copyLabel) center(pen, copyLabel, 22, true);
-  if (cfg.headerNote) centerBlock(pen, cfg.headerNote, 18);
+  center(pen, vat ? c.invoice : c.receipt, 28, true);
+  if (copyLabel) center(pen, copyLabel, 20, true);
+  if (cfg.headerNote) centerBlock(pen, cfg.headerNote, 16);
   hr(pen, false);
 
-  // ===== بيانات الفاتورة (5 صفوف) =====
-  if (cfg.showDate) pairBi(pen, c.orderDate, 'Order Date', stampStr(inv.ts), 22);
-  pairBi(pen, c.printTime, 'Print Time', stampStr(new Date()), 22);
-  pairBi(pen, c.no, 'Invoice No', inv.no, 22, true);
-  pairBi(pen, c.cashier, 'Employee', cfg.employee || '-', 22);
-  pairBi(pen, c.pos, 'POS', cfg.pos || '-', 22);
+  // ===== بيانات الفاتورة (مضغوطة: صفوف قصيرة بلا وقت طباعة) =====
+  if (cfg.showDate) pair(pen, c.orderDate, stampStr(inv.ts), 18);
+  pair(pen, c.no, inv.no, 20, true);
+  pair(pen, c.cashier, cfg.employee || '-', 18);
+  pair(pen, c.pos, cfg.pos || '-', 18);
+  if (inv.extraNote?.trim()) pair(pen, c.note, inv.extraNote.trim(), 18);
   hr(pen, false);
 
   // ===== رقم الطلب =====
   boxCenter(pen, `${c.order}#${orderNoOf(inv)}`, 40);
 
-  // ===== جدول المنتجات =====
-  pair(pen, c.products, c.total, 24, true);
+  // ===== جدول المنتجات (بارز للعميل) =====
+  pair(pen, c.products, c.total, 26, true);
   hr(pen, false);
   for (const it of inv.lines) {
-    pairAmount(pen, lineName(cfg, it), amt(it.qty * it.price), 24);
+    pairAmount(pen, lineName(cfg, it), amt(it.qty * it.price), 26, true);
     pair(pen, `${c.qty} ${it.qty}X (${amt(it.price)})`, '', 18);
     hr(pen, false);
   }
@@ -377,6 +380,7 @@ export async function renderCashierReceipt(cfg: ReceiptConfig, inv: Invoice, c: 
   ctx.direction = rtl ? 'rtl' : 'ltr';
 
   const pen: Pen = makePen(ctx, rtl, cfg.fontScale);
+  pen.y = 0;
   try {
     pen.riyal = await loadRiyal();
   } catch {

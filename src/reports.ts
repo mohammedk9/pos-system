@@ -1,5 +1,5 @@
 import { Preferences } from '@capacitor/preferences';
-import { Expense, GoalsConfig, Invoice, Product, dayKey, expKey, invKey, load } from './store';
+import { Expense, GoalsConfig, Invoice, Product, dayKey, expKey, invKey, invIndexKey, load, loadDayInvoices, migrateDayInvoices } from './store';
 
 export interface Totals {
   count: number;
@@ -16,7 +16,7 @@ export interface Totals {
 }
 
 export async function loadInvoices(day = dayKey()): Promise<Invoice[]> {
-  return load<Invoice[]>(invKey(day), []);
+  return loadDayInvoices(day);
 }
 
 export async function loadExpenses(day = dayKey()): Promise<Expense[]> {
@@ -57,6 +57,11 @@ export interface RankRow {
   qty: number;
   revenue: number; // بعد الضريبة
   profit: number; // (price - cost) * qty
+  /** متوسط سعر البيع (هللات) ومتوسط التكلفة (هللات) من لقطات الفواتير */
+  avgPrice: number;
+  avgCost: number;
+  /** هامش الربح بالنسبة المئوية من الإيراد (0..100) */
+  marginPct: number;
 }
 
 /** تجميع الأصناف حسب الكمية/الربح من قائمة فواتير */
@@ -72,6 +77,9 @@ export function rank(raw: Invoice[], key: 'qty' | 'profit' = 'qty'): RankRow[] {
         qty: 0,
         revenue: 0,
         profit: 0,
+        avgPrice: 0,
+        avgCost: 0,
+        marginPct: 0,
       };
       row.qty += l.qty;
       row.revenue += l.qty * l.price;
@@ -80,8 +88,42 @@ export function rank(raw: Invoice[], key: 'qty' | 'profit' = 'qty'): RankRow[] {
     }
   }
   const arr = [...map.values()];
+  for (const r of arr) {
+    r.avgPrice = r.qty ? Math.round(r.revenue / r.qty) : 0;
+    r.avgCost = r.qty ? Math.round((r.revenue - r.profit) / r.qty) : 0;
+    r.marginPct = r.revenue ? Math.round((r.profit / r.revenue) * 100) : 0;
+  }
   arr.sort((a, b) => (key === 'profit' ? b.profit - a.profit : b.qty - a.qty) || b.revenue - a.revenue);
   return arr;
+}
+
+/** مرشحو رفع السعر: مبيعات مرتفعة + ربح إجمالي مرتفع (طلب على السعر محتمل) */
+export function priceUpCandidates(raw: Invoice[], limit = 6): RankRow[] {
+  return rank(raw, 'qty')
+    .filter((r) => r.qty >= 3 && r.profit > 0)
+    .sort((a, b) => b.profit * b.qty - a.profit * a.qty)
+    .slice(0, limit);
+}
+
+/** دوران المخزون: أصناف تُباع بسرعة نسبة إلى المتبقي (كمية مباعة ÷ (متبقي+مباعة)) */
+export interface TurnoverRow {
+  product: Product;
+  soldQty: number;
+  stockNow: number;
+  ratio: number; // 0..1 — الأعلى يعني دوران أسرع
+}
+export function stockTurnover(products: Product[], raw: Invoice[]): TurnoverRow[] {
+  const sold = new Map(rank(raw).map((r) => [r.id, r.qty]));
+  return products
+    .filter((p) => p.active)
+    .map((p) => {
+      const soldQty = sold.get(p.id) ?? 0;
+      const stockNow = p.stock ?? 0;
+      const denom = soldQty + stockNow;
+      return { product: p, soldQty, stockNow, ratio: denom ? soldQty / denom : 0 };
+    })
+    .filter((r) => r.soldQty > 0)
+    .sort((a, b) => b.ratio - a.ratio);
 }
 
 /** 
@@ -160,14 +202,25 @@ export async function invoicesRange(endDay: string, days: number): Promise<Invoi
   return out;
 }
 
+/** كل أيام الفواتير المسجلة (من الفهارس الجديدة والمصفوفات القديمة) — مرتبة تنازلياً */
+export async function invoiceDays(): Promise<string[]> {
+  const { keys } = await Preferences.keys();
+  const set = new Set<string>();
+  for (const k of keys) {
+    const m = k.match(/^invidx:(\d{4}-\d{2}-\d{2})$/);
+    if (m) set.add(m[1]);
+    else if (/^inv:\d{4}-\d{2}-\d{2}$/.test(k)) set.add(k.slice(4));
+  }
+  return [...set].sort().reverse();
+}
+
 /** مبيعات آخر 365 يوماً (المسجلة) — لحد تسجيل ضريبة القيمة المضافة */
 export async function yearSales(): Promise<number> {
-  const { keys } = await Preferences.keys();
   const from = dayKey(new Date(Date.now() - 365 * 864e5));
   let s = 0;
-  for (const k of keys) {
-    if (k.startsWith('inv:') && k.slice(4) >= from) {
-      s += activeInvoices(await loadInvoices(k.slice(4))).reduce((a, i) => a + (i.net ?? i.total), 0);
+  for (const day of await invoiceDays()) {
+    if (day >= from) {
+      s += activeInvoices(await loadInvoices(day)).reduce((a, i) => a + (i.net ?? i.total), 0);
     }
   }
   return s;
@@ -226,7 +279,7 @@ export async function listMonths(): Promise<string[]> {
   const { keys } = await Preferences.keys();
   const set = new Set<string>();
   for (const k of keys) {
-    const m = k.match(/^(?:inv|exp):(\d{4}-\d{2})-\d{2}$/);
+    const m = k.match(/^(?:inv|exp|invidx):(\d{4}-\d{2})-\d{2}$/);
     if (m) set.add(m[1]);
   }
   return [...set].sort().reverse();
@@ -234,11 +287,8 @@ export async function listMonths(): Promise<string[]> {
 
 /** آخر ICV وهاش فاتورة مسجلة (لسلسلة ZATCA) — 0/placeholder عند البداية */
 export async function lastChainHead(): Promise<{ icv: number; pih: string }> {
-  const { keys } = await Preferences.keys();
   let best: { icv: number; pih: string } = { icv: 0, pih: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' };
-  for (const k of keys) {
-    if (!k.startsWith('inv:')) continue;
-    const day = k.slice(4);
+  for (const day of await invoiceDays()) {
     const list = await loadInvoices(day);
     for (const inv of list) {
       if (inv.icv != null && inv.invoiceHash) {
@@ -255,9 +305,16 @@ export async function loadMonth(month: string): Promise<{ invoices: Invoice[]; e
   const pref = `${month}-`;
   const invoices: Invoice[] = [];
   const expenses: Expense[] = [];
+  const days = new Set<string>();
   for (const k of keys) {
-    if (k.startsWith(`inv:${pref}`)) invoices.push(...(await loadInvoices(k.slice(4))));
-    else if (k.startsWith(`exp:${pref}`)) expenses.push(...(await loadExpenses(k.slice(4))));
+    if (k.startsWith(`invidx:${pref}`) || k.startsWith(`inv:${pref}`)) days.add(k.slice(k.indexOf(':') + 1));
+  }
+  for (const day of [...days].sort()) {
+    await migrateDayInvoices(day);
+    invoices.push(...(await loadInvoices(day)));
+  }
+  for (const k of keys) {
+    if (k.startsWith(`exp:${pref}`)) expenses.push(...(await loadExpenses(k.slice(4))));
   }
   return { invoices, expenses };
 }

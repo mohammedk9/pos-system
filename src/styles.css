@@ -467,7 +467,14 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
   margin-bottom: 12px;
 }
 .report .section-head h2 { margin: 0; font-size: 1.15rem; }
-.report-hero { background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%); }
+.report-hero { background: linear-gradient(135deg, var(--surface) 0%, var(--acc-weak) 160%); border-color: var(--line-strong); }
+.kpi-d { font-size: 0.72rem; font-weight: 700; }
+.kpi-d.up { color: var(--ok); }
+.kpi-d.down { color: var(--err); }
+.kpi.accent .kpi-d.up { color: #86efac; }
+.kpi.accent .kpi-d.down { color: #fca5a5; }
+.vs-line { margin: 2px 0 10px; font-size: 0.85rem; }
+.warn-badge { background: var(--err-weak); color: var(--err); }
 
 /* شبكة مؤشرات الأداء */
 .kpi-grid {

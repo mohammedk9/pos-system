@@ -32,6 +32,54 @@ const VIEWS: Record<Tab, (s: State) => string> = {
   order: viewOrder,
 };
 
+/**
+ * بصمة العرض الأخير: إذا لم يتغيّر ناتج العرض يتخطّى الرسم تماماً (لا استبدال DOM،
+ * لا فقدان تركيز) — هذا ما يوقف وميض إعادة الرسم من الاستطلاع الخلفي للطلبات.
+ * استخدم `forceRender` عند الحاجة القسرية (تغيير تبويب/حفظ).
+ */
+let lastFingerprint = '';
+
+export function forceRender(s: State): void {
+  lastFingerprint = '';
+  render(s);
+}
+
+interface FocusSnapshot {
+  id: string | null;
+  start: number | null;
+  end: number | null;
+  scrollTop: number;
+}
+
+function snapshotFocus(app: HTMLElement): FocusSnapshot {
+  const el = document.activeElement as HTMLElement | null;
+  const snap: FocusSnapshot = { id: null, start: null, end: null, scrollTop: app.scrollTop };
+  if (el && app.contains(el)) {
+    snap.id = el.id || null;
+    const inp = el as HTMLInputElement;
+    if (typeof inp.selectionStart === 'number') {
+      snap.start = inp.selectionStart;
+      snap.end = inp.selectionEnd;
+    }
+  }
+  return snap;
+}
+
+function restoreFocus(app: HTMLElement, snap: FocusSnapshot): void {
+  app.scrollTop = snap.scrollTop;
+  if (!snap.id) return;
+  const el = document.getElementById(snap.id) as HTMLInputElement | null;
+  if (!el || !app.contains(el)) return;
+  el.focus({ preventScroll: true });
+  if (snap.start != null && typeof el.setSelectionRange === 'function') {
+    try {
+      el.setSelectionRange(snap.start, snap.end ?? snap.start);
+    } catch {
+      /* بعض الأنواع لا تدعم التحديد */
+    }
+  }
+}
+
 export function render(s: State): void {
   applyLang(s.settings.lang);
   const tabs = document.getElementById('tabs')!;
@@ -51,12 +99,19 @@ export function render(s: State): void {
   if (s.settings.integration.enabled) order.push('incoming', 'orders');
   if (integrationReady(s.settings.integration)) order.push('order');
   if (((s.tab === 'orders' || s.tab === 'incoming') && !s.settings.integration.enabled) || (s.tab === 'order' && !integrationReady(s.settings.integration))) s.tab = 'sell';
-  tabs.innerHTML = order
+  const tabsHtml = order
     .map((k) => {
       const badge = k === 'incoming' && s.ordersNew > 0 ? ` <span class="tab-badge">${s.ordersNew}</span>` : '';
       return `<button data-tab="${k}" class="${k === s.tab ? 'on' : ''}">${esc(names[k])}${badge}</button>`;
     })
     .join('');
-  app.innerHTML = VIEWS[s.tab](s);
+  const bodyHtml = VIEWS[s.tab](s);
+  const fingerprint = `${s.tab}|${s.settings.lang}|${tabsHtml.length}:${tabsHtml}|${bodyHtml.length}:${bodyHtml}`;
+  if (fingerprint === lastFingerprint) return; // لا تغيير بصري — لا نلمس الـ DOM
+  lastFingerprint = fingerprint;
+  const snap = snapshotFocus(app);
+  tabs.innerHTML = tabsHtml;
+  app.innerHTML = bodyHtml;
+  restoreFocus(app, snap);
   if (s.tab === 'settings') void paintPreview();
 }

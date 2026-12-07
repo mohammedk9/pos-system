@@ -1,5 +1,6 @@
 import { Preferences } from '@capacitor/preferences';
 import type { VatMode } from './vat';
+import { EMPTY_SECRETS, loadSecrets, saveSecrets, type SecretFields } from './secrets';
 
 export type Lang = 'ar' | 'en';
 export type PayKind = 'cash' | 'card';
@@ -72,6 +73,8 @@ export interface Invoice {
   /** بيانات المشتري لـ B2B clearance (عند توفرها) */
   buyerName?: string;
   buyerVat?: string;
+  /** ملاحظة إضافية حرة تظهر على الفاتورة عند الحاجة (اسم زبون/طلب خاص…) */
+  extraNote?: string;
 }
 
 /** خيارات سلوك المخزون */
@@ -209,6 +212,34 @@ export interface AIConfig {
   maxTokens?: number;
 }
 
+/** افتراضيات كل مزوّد: قاعدة الاتصال ونموذج مثال — تُستخدم عند التبديل وترحيل الإعدادات القديمة */
+export const PROVIDER_PRESETS: Record<Exclude<AIProvider, 'off'>, { endpoint: string; model: string }> = {
+  ollama: { endpoint: 'http://localhost:11434', model: 'llama3.2' },
+  openai: { endpoint: 'https://api.openai.com', model: 'gpt-4o-mini' },
+  claude: { endpoint: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' },
+  openrouter: { endpoint: 'https://openrouter.ai', model: 'openai/gpt-4o-mini' },
+  custom: { endpoint: '', model: '' },
+};
+
+/** افتراضيات مزوّد (off → افتراضيات Ollama، أي الحالة الافتراضية) */
+export function providerPreset(p: AIProvider): { endpoint: string; model: string } {
+  return p === 'off' ? PROVIDER_PRESETS.ollama : PROVIDER_PRESETS[p];
+}
+
+const normEp = (e?: string): string => (e ?? '').trim().replace(/\/+$/, '').toLowerCase();
+
+/** هل العنوان/النموذج ما يزالان افتراضيَّي أي مزوّد (لم يخصّصهما المستخدم)؟ */
+export function presetMatch(endpoint?: string, model?: string): { endpoint: boolean; model: boolean } {
+  const ep = normEp(endpoint);
+  const md = (model ?? '').trim().toLowerCase();
+  const all = Object.values(PROVIDER_PRESETS);
+  return {
+    endpoint: !!ep && all.some((p) => normEp(p.endpoint) === ep),
+    model: !!md && all.some((p) => !!p.model && p.model.trim().toLowerCase() === md),
+  };
+}
+
+
 /** أهداف المبيعات (بالهللات، 0 = بلا هدف) */
 export interface GoalsConfig {
   daily: number;
@@ -316,11 +347,24 @@ export function saudiStamp(d = new Date()): { date: string; time: string; iso: s
 
 export async function load<T>(key: string, fallback: T): Promise<T> {
   const { value } = await Preferences.get({ key });
+  if (!value) return fallback;
   try {
-    return value ? (JSON.parse(value) as T) : fallback;
+    return JSON.parse(value) as T;
   } catch {
     return fallback;
   }
+}
+
+/** مفاتيح التخزين كلها (للتصدير/الترحيل) */
+export async function allKeys(): Promise<string[]> {
+  const { keys } = await Preferences.keys();
+  return keys;
+}
+
+/** حذف مفتاح من التخزين (للترحيل: إزالة مصفوفة اليوم القديمة بعد نقلها) */
+export async function removeKey(key: string): Promise<void> {
+  const remove = (Preferences as unknown as { remove?: (o: { key: string }) => Promise<void> }).remove;
+  if (typeof remove === 'function') await remove.call(Preferences, { key });
 }
 
 export const save = (key: string, v: unknown) => Preferences.set({ key, value: JSON.stringify(v) });
@@ -328,6 +372,82 @@ export const save = (key: string, v: unknown) => Preferences.set({ key, value: J
 export const invKey = (day = today()) => `inv:${day}`;
 export const expKey = (day = today()) => `exp:${day}`;
 export const counterKey = (day = today()) => `counter:${day}`;
+
+/* ============ تخزين الفواتير (وثيقة لكل فاتورة + فهرس أيام) ============ */
+
+/** مفتاح وثيقة الفاتورة الواحدة */
+export const invDocKey = (uuid: string) => `invd:${uuid}`;
+/** مفتاح فهرس يوم: قائمة uuids فواتير ذلك اليوم (مرتبة زمنياً) */
+export const invIndexKey = (day: string) => `invidx:${day}`;
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** يوم الفاتورة من طابعها الزمني (YYYY-MM-DD محلي) */
+export function invoiceDay(inv: Invoice): string {
+  const d = inv.ts ? new Date(inv.ts) : new Date();
+  return Number.isFinite(d.getTime()) ? dayKey(d) : inv.ts?.slice(0, 10) || today();
+}
+
+/** قراءة مصفوفة اليوم القديمة (قبل الترحيل) إن وُجدت */
+async function readLegacyDay(day: string): Promise<Invoice[]> {
+  const raw = await load<unknown>(invKey(day), null);
+  return Array.isArray(raw) ? (raw as Invoice[]) : [];
+}
+
+/**
+ * ترحيل يوم قديم (مصفوفة واحدة `inv:<day>`) إلى وثائق منفصلة + فهرس، مرة واحدة.
+ * آمن لإعادة التشغيل: عند اكتمال الفهرس لا يفعل شيئاً.
+ */
+export async function migrateDayInvoices(day: string): Promise<void> {
+  if (!DAY_RE.test(day)) return;
+  const idx = await load<string[]>(invIndexKey(day), []);
+  const legacy = await readLegacyDay(day);
+  if (!legacy.length) return;
+  const have = new Set(idx);
+  for (const inv of legacy) {
+    if (!inv?.uuid) continue;
+    await save(invDocKey(inv.uuid), inv);
+    if (!have.has(inv.uuid)) {
+      idx.push(inv.uuid);
+      have.add(inv.uuid);
+    }
+  }
+  idx.sort();
+  await save(invIndexKey(day), [...new Set(idx)]);
+  await removeKey(invKey(day));
+}
+
+/** حفظ فاتورة واحدة (وثيقة + تحديث فهرس يومها) — كتابة واحدة صغيرة بدل إعادة كتابة اليوم كله */
+export async function saveInvoice(inv: Invoice): Promise<void> {
+  const day = invoiceDay(inv);
+  await save(invDocKey(inv.uuid), inv);
+  const idx = await load<string[]>(invIndexKey(day), []);
+  if (!idx.includes(inv.uuid)) {
+    idx.push(inv.uuid);
+    idx.sort();
+    await save(invIndexKey(day), idx);
+  }
+}
+
+/** حذف فاتورة واحدة من التخزين (التراجع عن البيع) */
+export async function deleteInvoice(inv: Invoice): Promise<void> {
+  const day = invoiceDay(inv);
+  const idx = (await load<string[]>(invIndexKey(day), [])).filter((u) => u !== inv.uuid);
+  await save(invIndexKey(day), idx);
+  await removeKey(invDocKey(inv.uuid));
+}
+
+/** تحميل فواتير يوم واحد من الفهرس الجديد (مع ترحيل تلقائي للقديم عند أول قراءة) */
+export async function loadDayInvoices(day: string): Promise<Invoice[]> {
+  await migrateDayInvoices(day);
+  const idx = await load<string[]>(invIndexKey(day), []);
+  const out: Invoice[] = [];
+  for (const u of idx) {
+    const inv = await load<Invoice | null>(invDocKey(u), null);
+    if (inv) out.push(inv);
+  }
+  return out;
+}
 
 /** ترحيل بيانات الإصدار الأول: name → nameAr/nameEn */
 export function migrateProducts(raw: unknown): Product[] {
@@ -348,6 +468,20 @@ export function migrateProducts(raw: unknown): Product[] {
   });
 }
 
+/**
+ * ترحيل إعدادات AI المحفوظة: مزوّد سحابي عالق بقاعدة Ollama الافتراضية (أو نموذج llama3.2)
+ * يُصحَّح إلى افتراضيات مزوّده، مع بقاء المفتاح وبقية القيم كما هي.
+ */
+export function migrateAI(raw: Partial<AIConfig> | undefined): AIConfig {
+  const ai: AIConfig = { ...DEFAULT_SETTINGS.ai, ...(raw ?? {}) };
+  const preset = PROVIDER_PRESETS[ai.provider === 'off' ? 'ollama' : ai.provider];
+  const m = presetMatch(ai.endpoint, ai.model);
+  if (m.endpoint && preset.endpoint) ai.endpoint = preset.endpoint;
+  if (m.model && preset.model) ai.model = preset.model;
+  return ai;
+}
+
+
 /** دمج الإعدادات المحفوظة مع الافتراضيات (آمن مع مفاتيح ناقصة). */
 export function mergeSettings(raw: unknown): Settings {
   const r = (raw ?? {}) as Partial<Settings>;
@@ -359,7 +493,7 @@ export function mergeSettings(raw: unknown): Settings {
     vat,
     lang: r.lang === 'en' ? 'en' : 'ar',
     receipt: { ...DEFAULT_RECEIPT, ...(r.receipt ?? {}) },
-    ai: { ...DEFAULT_SETTINGS.ai, ...(r.ai ?? {}) },
+    ai: migrateAI(r.ai),
     zatca: { ...DEFAULT_ZATCA, ...(r.zatca ?? {}) },
     offers: Array.isArray(r.offers) ? r.offers : [],
     integration: { ...DEFAULT_SETTINGS.integration, ...(r.integration ?? {}) },
@@ -392,8 +526,60 @@ export function zatcaReady(z: ZatcaConfig): boolean {
   return true;
 }
 
+/** استخراج الأسرار من الإعدادات (تُحفظ منفصلة مشفّرة، لا داخل وثيقة cfg) */
+export function extractSecrets(s: Settings): SecretFields {
+  return {
+    aiKey: s.ai.key ?? '',
+    zatcaCsid: s.zatca.csid ?? '',
+    zatcaPrivateKey: s.zatca.privateKey ?? '',
+    zatcaOtp: s.zatca.otp ?? '',
+    zatcaCsidSecret: s.zatca.csidSecret ?? '',
+    supabasePassword: s.integration.password ?? '',
+  };
+}
+
+/** حقن الأسرار في الإعدادات وتفريغ أي بقايا نصية داخل cfg */
+export function applySecrets(s: Settings, sec: SecretFields): Settings {
+  s.ai.key = sec.aiKey ?? '';
+  s.zatca.csid = sec.zatcaCsid ?? '';
+  s.zatca.privateKey = sec.zatcaPrivateKey ?? '';
+  s.zatca.otp = sec.zatcaOtp ?? '';
+  s.zatca.csidSecret = sec.zatcaCsidSecret ?? '';
+  s.integration.password = sec.supabasePassword ?? '';
+  return s;
+}
+
+/** نسخة آمنة من الإعدادات بلا أي أسرار — تُستخدم في النسخ الاحتياطية */
+export function stripSecrets(s: Settings): Settings {
+  const copy: Settings = JSON.parse(JSON.stringify(s)) as Settings;
+  applySecrets(copy, EMPTY_SECRETS);
+  return copy;
+}
+
+/**
+ * حفظ الإعدادات: الأسرار تُخزّن مشفّرة منفصلة (`secrets:v1:data`)،
+ * ووثيقة `cfg` تحفظ بقية الإعدادات فقط (بلا مفتاح ذكاء/شهادة/كلمة سر).
+ */
+export async function saveSettings(s: Settings): Promise<void> {
+  await saveSecrets(extractSecrets(s));
+  await save('cfg', stripSecrets(s));
+}
+
 export async function loadSettings(): Promise<Settings> {
-  return mergeSettings(await load<unknown>('cfg', null));
+  const merged = mergeSettings(await load<unknown>('cfg', null));
+  const sec = await loadSecrets();
+  // ترحيل: أسرار قديمة نصية داخل cfg (إن وُجدت ولم توجد في المخزن المشفّر) تُنقل إليه
+  const hasStored = Object.values(sec).some((v) => !!v);
+  const inline = extractSecrets(merged);
+  const hasInline = Object.values(inline).some((v) => !!v);
+  if (!hasStored && hasInline) {
+    applySecrets(merged, inline);
+    await saveSettings(merged);
+    return merged;
+  }
+  // المخزن المشفّر هو المرجع؛ الأسرار النصية داخل cfg تُتجاهل بعد الترحيل
+  applySecrets(merged, sec);
+  return merged;
 }
 
 /** اسم المنتج حسب اللغة المطلوبة مع الرجوع للاسم الآخر عند الفراغ. */

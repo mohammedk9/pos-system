@@ -1,8 +1,20 @@
 import { State } from '../state';
-import { Offer } from '../store';
+import { Offer, providerPreset } from '../store';
 import { t } from '../i18n';
 import { esc, hint, skeleton } from '../ui/kit';
 import { providerOptions } from './settings';
+
+/** تلميح العنوان الخاص بكل مزوّد (القاعدة الافتراضية والمسار المُضاف تلقائياً) */
+function endpointHintKey(provider: string): string {
+  switch (provider) {
+    case 'ollama': return 'help.aiEpOllama';
+    case 'openai': return 'help.aiEpOpenai';
+    case 'claude': return 'help.aiEpClaude';
+    case 'openrouter': return 'help.aiEpOpenrouter';
+    case 'custom': return 'help.aiEpCustom';
+    default: return 'help.aiEpOff';
+  }
+}
 
 /** وصف مختصر لنوع العرض */
 function offerDesc(o: Offer, lang: 'ar' | 'en'): string {
@@ -98,10 +110,11 @@ export function viewAI(s: State): string {
     <select id="ai-provider">${providerOptions(a.provider)}</select>
     ${hint('help.aiProvider')}
     <div class="grid2">
-      <div><label>${esc(t('ai.endpoint'))}</label><input id="ai-endpoint" value="${esc(a.endpoint)}" dir="ltr"></div>
-      <div><label>${esc(t('ai.model'))}</label><input id="ai-model" value="${esc(a.model)}" dir="ltr" placeholder="llama3.2"></div>
+      <div><label>${esc(t('ai.endpoint'))}</label><input id="ai-endpoint" value="${esc(a.endpoint)}" dir="ltr" placeholder="${esc(providerPreset(a.provider).endpoint)}"></div>
+      <div><label>${esc(t('ai.model'))}</label><input id="ai-model" value="${esc(a.model)}" dir="ltr" placeholder="${esc(providerPreset(a.provider).model || 'llama3.2')}"></div>
     </div>
     ${hint('help.aiEndpoint')}
+    ${hint(endpointHintKey(a.provider))}
     ${hint('help.aiModel')}
     ${extras}
     ${needsKey && !extras.includes('ai-key') ? `<label>${esc(t('ai.key'))}</label><input id="ai-key" type="password" value="${esc(a.key)}" dir="ltr" autocomplete="off">${hint('help.aiKey')}` : ''}
