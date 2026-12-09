@@ -7,6 +7,8 @@
    كل الألوان والمسافات مركزية هنا لتسهيل التعديل مستقبلًا.
    ============================================================ */
 :root {
+  color-scheme: light;
+
   /* الأسطح */
   --bg: #f6f7f9;
   --surface: #ffffff;
@@ -15,11 +17,15 @@
   /* النص */
   --ink: #111418;
   --ink-2: #374151;
-  --muted: #6b7280;
+  --muted: #5f6b7a;
+  /* النص فوق الأسطح المبنية على --ink / --err (تُعكَس تلقائيًا في الوضع الليلي) */
+  --on-ink: #ffffff;
+  --on-ink-soft: rgba(255, 255, 255, 0.72);
+  --on-err: #ffffff;
 
   /* الحدود والفواصل */
-  --line: #e8eaed;
-  --line-strong: #d7dae0;
+  --line: #dfe3e9;
+  --line-strong: #c6ccd6;
 
   /* لون التمييز الهادئ (نيلي) */
   --acc: #4f46e5;
@@ -97,7 +103,7 @@ body {
 #tabs button:hover { background: var(--soft); color: var(--ink); }
 #tabs button.on {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 main {
@@ -156,7 +162,7 @@ button:hover { border-color: var(--line-strong); background: var(--surface-2); }
 button:active { transform: scale(0.98); }
 button.primary {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   border-color: var(--ink);
   font-weight: 700;
 }
@@ -202,7 +208,7 @@ input, select {
   font-family: inherit;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-input::placeholder { color: #9aa0a8; }
+input::placeholder { color: #767f8c; }
 input:focus, select:focus {
   outline: none;
   border-color: var(--acc);
@@ -228,7 +234,7 @@ label.check input { width: auto; }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .chip { padding: 10px 16px; min-height: 44px; font-size: 0.95rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--ink-2); font-weight: 700; }
-.chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.chip.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 .badge { background: var(--soft); border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 700; color: var(--ink-2); }
 
 .warn { color: var(--err); font-weight: 700; }
@@ -246,7 +252,7 @@ label.check input { width: auto; }
   right: 16px;
   padding: 13px;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   border-radius: 12px;
   display: none;
   text-align: center;
@@ -255,7 +261,7 @@ label.check input { width: auto; }
   font-weight: 600;
 }
 #toast.show { display: block; animation: toastin 0.2s ease; }
-#toast.bad { background: var(--err); }
+#toast.bad { background: var(--err); color: var(--on-err); }
 @keyframes toastin { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 #modal {
@@ -303,14 +309,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: space-between;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   padding: 10px;
   padding-top: calc(10px + env(safe-area-inset-top));
   font-size: 0.85rem;
 }
 #install-bar.show { display: flex; }
 #install-bar div { display: flex; gap: 6px; }
-#install-bar button { padding: 6px 10px; font-size: 0.8rem; background: #fff; color: var(--ink); border-color: #fff; }
+#install-bar button { padding: 6px 10px; font-size: 0.8rem; background: var(--on-ink); color: var(--ink); border-color: var(--on-ink); font-weight: 700; }
 
 /* ===== البطاقات واللوحات ===== */
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow-sm); }
@@ -433,17 +439,24 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
 /* ===== الوضع الليلي ===== */
 @media (prefers-color-scheme: dark) {
   :root {
+    color-scheme: dark;
+
     --bg: #0f1115;
     --surface: #171a21;
     --surface-2: #1d212b;
     --ink: #f3f4f6;
     --ink-2: #d1d5db;
     --muted: #9aa1ac;
+    /* --ink يصبح فاتحًا في الوضع الليلي، فيُعكَس لون النص فوقه تلقائيًا */
+    --on-ink: #111418;
+    --on-ink-soft: rgba(17, 20, 24, 0.72);
+    --on-err: #2a0e0e;
     --line: #2a2f3a;
     --line-strong: #3a404d;
     --acc: #818cf8;
     --acc2: #a5b4fc;
     --acc-weak: #23263a;
+    --acc-ink: #171a21;
     --err: #f87171;
     --err-weak: #2a1a1a;
     --soft: #1d212b;
@@ -451,9 +464,11 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   }
   #tabs { background: rgba(23, 26, 33, 0.85); }
-  button.primary { background: var(--ink); color: #111418; border-color: var(--ink); }
+  input::placeholder { color: var(--muted); }
+  /* --on-ink داكن أصلًا في الوضع الليلي، والخلفية عند التمرير تبقى فاتحة */
   button.primary:hover { background: #e5e7eb; border-color: #e5e7eb; }
-  #install-bar button { background: var(--surface); color: var(--ink); border-color: var(--surface); }
+  /* الشريط فاتح (--ink) فيبقى الزر داكنًا (--on-ink) بنص فاتح — نفس نمط الزر الأساسي */
+  #install-bar button { background: var(--on-ink); color: var(--ink); border-color: var(--on-ink); }
 }
 /* ============================================================
    التقرير اليومي/الشهري — تصميم احترافي
@@ -473,6 +488,11 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
 .kpi-d.down { color: var(--err); }
 .kpi.accent .kpi-d.up { color: #86efac; }
 .kpi.accent .kpi-d.down { color: #fca5a5; }
+/* في الوضع الليلي بطاقة accent تصبح فاتحة (--ink معكوس) فتُغمَّق ألوان الدلتا */
+@media (prefers-color-scheme: dark) {
+  .kpi.accent .kpi-d.up { color: #15803d; }
+  .kpi.accent .kpi-d.down { color: #b91c1c; }
+}
 .vs-line { margin: 2px 0 10px; font-size: 0.85rem; }
 .warn-badge { background: var(--err-weak); color: var(--err); }
 
@@ -499,8 +519,8 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
 .kpi .k { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
 .kpi b { font-size: 1.35rem; line-height: 1.2; color: var(--ink); font-weight: 800; }
 .kpi.accent { background: var(--ink); border-color: var(--ink); }
-.kpi.accent .k { color: rgba(255,255,255,0.7); }
-.kpi.accent b { color: #fff; }
+.kpi.accent .k { color: var(--on-ink-soft); }
+.kpi.accent b { color: var(--on-ink); }
 .kpi.ok b { color: var(--ok); }
 .kpi.neg b { color: var(--err); }
 .kpi-grid.sub { grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -591,12 +611,12 @@ button.setup-close { min-width: 44px; padding-inline: 10px; font-size: 1.35rem; 
 .setupbar .fill { height: 100%; background: var(--acc); border-radius: 999px; transition: width .3s ease; }
 .tour-steps { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
 .tour-step { display: flex; gap: 10px; align-items: flex-start; }
-.tour-step .n { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--acc); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
+.tour-step .n { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--acc); color: var(--acc-ink); display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
 details.faq { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); margin-bottom: 8px; }
 details.faq > summary { list-style: none; cursor: pointer; padding: 12px; font-weight: 700; }
 details.faq > summary::-webkit-details-marker { display: none; }
 details.faq .faq-body { padding: 0 12px 12px; color: var(--ink-2); line-height: 1.8; }
-.tab-badge { background: var(--err); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: .72rem; font-weight: 800; vertical-align: super; }
+.tab-badge { background: var(--err); color: var(--on-err); border-radius: 999px; padding: 1px 7px; font-size: .72rem; font-weight: 800; vertical-align: super; }
 
 /* ===== الأهداف + محادثة AI ===== */
 .goal-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; flex-wrap: wrap; }
@@ -606,7 +626,7 @@ details.faq .faq-body { padding: 0 12px 12px; color: var(--ink-2); line-height: 
 .goals-panel { margin-bottom: 14px; }
 .chat { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .chat .msg { max-width: 88%; padding: 12px 14px; border-radius: 14px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
-.chat .msg.user { align-self: flex-end; background: var(--ink); color: #fff; border-start-end-radius: 4px; }
+.chat .msg.user { align-self: flex-end; background: var(--ink); color: var(--on-ink); border-start-end-radius: 4px; }
 .chat .msg.bot { align-self: flex-start; background: var(--soft); color: var(--ink); border-start-start-radius: 4px; }
 .chat .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: .85rem; text-align: center; }
 .chat-form { display: flex; gap: 8px; margin-top: 10px; }
