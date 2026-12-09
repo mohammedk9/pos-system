@@ -506,6 +506,13 @@ details.section .section-body > h2:first-child { margin-top: 4px; }
 .kpi-grid.sub { grid-template-columns: 1fr 1fr; gap: 8px; }
 .today-strip { margin-top: 8px; }
 
+/* بطاقة نوع الاستلام في طلبات الكاشير */
+.delivery-alert { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--acc-weak); padding: 10px 12px; margin: 6px 0; }
+.delivery-alert.car { background: #fff7e6; border-color: #f5c86b; }
+@media (prefers-color-scheme: dark) { .delivery-alert.car { background: #33270d; border-color: #8a6a1d; } }
+.delivery-alert p { margin: 4px 0 0; }
+.map-link { font-weight: 700; color: var(--acc); text-decoration: none; }
+
 /* خانات تحديد الأيام في المحاسبة */
 .period-controls { margin: 4px 0 12px; }
 .period-picker, .period-range { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 4px 0 10px; }

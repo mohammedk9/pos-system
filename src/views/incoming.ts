@@ -1,5 +1,6 @@
 import { State } from '../state';
 import { Order, isAccepted } from '../integrations/orders';
+import { money } from '../store';
 import { t } from '../i18n';
 import { esc, emptyState } from '../ui/kit';
 
@@ -9,9 +10,79 @@ const fmt = (iso: string): string => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB');
 };
 
+/** نص نوع الاستلام بالواجهة الحالية (توصيل/استلام محل/استلام سيارة) */
+export function deliveryLabel(o: Order, lang: 'ar' | 'en'): string {
+  if (lang === 'en') {
+    return o.deliveryType === 'car_pickup'
+      ? 'Car pickup 🚗'
+      : o.deliveryType === 'pickup'
+        ? 'Pickup in store'
+        : 'Delivery';
+  }
+  return o.deliveryType === 'car_pickup'
+    ? 'استلام من السيارة 🚗'
+    : o.deliveryType === 'pickup'
+      ? 'استلام من المحل'
+      : 'توصيل';
+}
+
+/** استخراج وصف السيارة من ملاحظات الطلب إن وُجد (التطبيق يخزنه بصيغة «الاستلام من السيارة: …») */
+function carDescription(o: Order): string {
+  const m = o.notes.match(/الاستلام من السيارة\s*:\s*(.+)/);
+  return m ? m[1].trim() : '';
+}
+
+/** بطاقة تنبيه بارزة بمكان الاستلام الذي حدده العميل — تظهر للكاشير في الوارد والطلبات */
+export function deliveryCard(o: Order, lang: 'ar' | 'en'): string {
+  if (o.source === 'internal') return '';
+  const label = deliveryLabel(o, lang);
+  const coords =
+    o.lat != null && o.lng != null && Number.isFinite(o.lat) && Number.isFinite(o.lng)
+      ? `${o.lat.toFixed(6)}, ${o.lng.toFixed(6)}`
+      : '';
+  const mapHref = o.mapsUrl || (coords ? `https://www.google.com/maps?q=${coords}` : '');
+  const mapLink = mapHref
+    ? `<a class="map-link" href="${esc(mapHref)}" target="_blank" rel="noopener">🗺️ ${esc(lang === 'en' ? 'فتح الموقع' : 'فتح الموقع')}</a>`
+    : '';
+  const locLine = coords
+    ? `<p class="muted" dir="ltr" style="text-align:right">📍 ${esc(coords)} ${mapLink}</p>`
+    : o.mapsUrl
+      ? `<p class="muted">${mapLink}</p>`
+      : '';
+  const carDesc = o.deliveryType === 'car_pickup' ? carDescription(o) : '';
+  const addrLine = o.address ? `<p>📍 ${esc(o.address)}</p>` : '';
+  const carLine = carDesc ? `<p>🚗 ${esc(carDesc)}</p>` : '';
+  const where =
+    lang === 'en'
+      ? `Pickup place: ${label}${o.deliveryType === 'pickup' ? ' — customer will collect inside the store' : ''}`
+      : `مكان الاستلام: ${label}${o.deliveryType === 'pickup' ? ' — العميل سيستلم من داخل المحل' : o.deliveryType === 'car_pickup' ? ' — العميل ينتظر في سيارته، سلّم له فيها' : ' — أوصل الطلب إلى عنوان العميل'}`;
+  return `<div class="delivery-alert ${o.deliveryType === 'car_pickup' ? 'car' : ''}">
+    <b>${esc(where)}</b>
+    ${addrLine}
+    ${carLine}
+    ${locLine}
+  </div>`;
+}
+
+export function orderDetailRows(o: Order, lang: 'ar' | 'en'): string {
+  const rows = o.items.length
+    ? o.items
+    : o.itemName
+      ? [{ name: o.itemName, quantity: o.quantity, unitPrice: 0 }]
+      : [];
+  if (!rows.length) return `<p class="muted">${esc(t('orders.noItems'))}</p>`;
+  return rows
+    .map((it) => {
+      const lineTotal = it.quantity * it.unitPrice;
+      const price = it.unitPrice > 0
+        ? `<span class="muted">(${it.quantity} × ${esc(money(it.unitPrice))})</span> <b>${esc(money(lineTotal))}</b>`
+        : '';
+      return `<div class="row"><span>${esc(it.name)}</span><span>${price}</span></div>`;
+    })
+    .join('');
+}
+
 function incomingCard(o: Order, lang: 'ar' | 'en', accepted: string[]): string {
-  const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
-  const itemsHtml = items.map((it) => `<span class="chip">${esc(it.name)} ×${it.quantity}</span>`).join(' ');
   const isAcc = isAccepted(accepted, o.key) || isAccepted(accepted, o.number);
   const srcTag =
     o.source === 'internal'
@@ -23,17 +94,25 @@ function incomingCard(o: Order, lang: 'ar' | 'en', accepted: string[]): string {
        <button class="ghost" data-reject-order="${esc(o.key)}" data-num="${esc(o.number)}">${esc(t('inc.reject'))}</button>`
     : `<button class="primary" data-accept-order="${esc(o.key)}" data-num="${esc(o.number)}">✓ ${esc(t('inc.accept'))}</button>
        <button class="ghost" data-reject-order="${esc(o.key)}" data-num="${esc(o.number)}">${esc(t('inc.reject'))}</button>`;
+  const titleName =
+    o.source === 'internal'
+      ? o.invoiceNumber || `#${o.number}`
+      : o.customerName || `#${o.number}`;
   const meta = o.source === 'internal'
-    ? `${esc(o.invoiceNumber)} · ${esc(fmt(o.createdAt))}`
-    : `${esc(o.phone)} · ${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}`;
+    ? `${o.payMethod === 'card' ? (lang === 'en' ? 'Card' : 'شبكة') : lang === 'en' ? 'Cash' : 'نقدي'} · ${esc(fmt(o.createdAt))}`
+    : `${esc(o.phone)} · ${esc(deliveryLabel(o, lang))} · ${esc(fmt(o.createdAt))}`;
+  const cashierLine = '';
   return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
     <div class="row" style="border:0;padding:0">
-      <span class="nm"><b>#${esc(o.number)} · ${esc(o.customerName)}</b>
+      <span class="nm"><b>#${esc(o.number)} · ${esc(titleName)}</b>
         <i>${meta}</i></span>
       <span class="badge" role="status">${esc(t('inc.pendingReview'))}</span>
     </div>
-    <div class="chips">${srcTag} ${itemsHtml}</div>
-    ${o.address ? `<p class="muted">📍 ${esc(o.address)}</p>` : ''}
+    <div class="chips">${srcTag}</div>
+    ${deliveryCard(o, lang)}
+    ${orderDetailRows(o, lang)}
+    ${o.totalHalalas > 0 ? `<div class="row total"><span>${esc(t('common.total'))}</span><b>${esc(money(o.totalHalalas))}</b></div>` : ''}
+    ${cashierLine}
     ${o.notes ? `<p class="muted">📝 ${esc(o.notes)}</p>` : ''}
     <div class="acts">${actions}</div>
   </div>`;

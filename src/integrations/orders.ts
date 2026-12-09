@@ -9,6 +9,14 @@ import { invoiceBusinessDate, invoiceSerial } from '../counter';
 export type OrderStatus = 'preparing' | 'ready' | 'cancelled' | 'delivered';
 
 export type OrderSource = 'external' | 'internal';
+export type DeliveryType = 'delivery' | 'pickup' | 'car_pickup';
+
+export interface OrderItemDetail {
+  name: string;
+  quantity: number;
+  /** سعر الوحدة بالهللات (0 = غير معروف/خارجي بلا سعر محفوظ) */
+  unitPrice: number;
+}
 
 export interface Order {
   /** مفتاح فريد للواجهة: ‏external:<number> أو internal:<invoiceNumber> */
@@ -18,12 +26,21 @@ export interface Order {
   invoiceNumber: string;
   id: string;
   number: string;
+  /** اسم العميل للخارجي؛ للفاتورة الداخلية يبقى فارغاً (الفاتورة بلا عميل مسمى) */
   customerName: string;
   phone: string;
   itemName: string;
   quantity: number;
-  items: Array<{ name: string; quantity: number }>;
-  deliveryType: 'delivery' | 'pickup';
+  items: OrderItemDetail[];
+  /** إجمالي الفاتورة/الطلب بالهللات (0 = غير معروف) */
+  totalHalalas: number;
+  payMethod: 'cash' | 'card';
+  /** اسم الكاشير صاحب الفاتورة الداخلية (لأغراض العرض الثانوي فقط) */
+  cashierName: string;
+  deliveryType: DeliveryType;
+  lat: number | null;
+  lng: number | null;
+  mapsUrl: string;
   address: string;
   notes: string;
   status: OrderStatus;
@@ -47,6 +64,11 @@ interface Op {
   customerName?: string;
   itemName?: string;
   quantity?: number;
+  items?: OrderItemDetail[];
+  totalHalalas?: number;
+  payMethod?: 'cash' | 'card';
+  cashierName?: string;
+  notes?: string;
   created: string;
 }
 
@@ -82,23 +104,52 @@ async function ensureSession(cfg: IntegrationConfig): Promise<SupabaseClient> {
 
 /* --------------------------------------------------------------- الطلبات */
 
-function normalize(row: Record<string, unknown>, source: OrderSource = 'external'): Order {
+export function normalizeOrderRow(row: Record<string, unknown>, source: OrderSource = 'external'): Order {
   const rawItems = Array.isArray(row.items) ? (row.items as Array<Record<string, unknown>>) : [];
-  const items = rawItems.map((it) => ({ name: String(it.name ?? ''), quantity: Number(it.quantity ?? 1) }));
+  // أسعار Supabase بالريال (unit_price / total_amount) ← هللات داخلياً؛
+  // بنود فواتير الكاشير تُحفظ أصلاً بهللات تحت unitPriceHalalas.
+  const items: OrderItemDetail[] = rawItems.map((it) => {
+    const halalas = it.unitPriceHalalas != null
+      ? Number(it.unitPriceHalalas)
+      : Math.round((Number(it.unitPrice ?? 0) || 0) * 100);
+    return {
+      name: String(it.name ?? ''),
+      quantity: Number(it.quantity ?? 1),
+      unitPrice: Math.max(0, Math.round(halalas || 0)),
+    };
+  });
   const number = String(row.number ?? '');
   const invoiceNumber = source === 'internal' ? String(row.invoiceNumber ?? '') : '';
+  const totalHalalas = Math.round(
+    (row.totalHalalas != null
+      ? Number(row.totalHalalas)
+      : (Number(row.totalAmount ?? 0) || 0) * 100) || 0,
+  );
   return {
     key: orderKeyOf(source, number, invoiceNumber),
     source,
     invoiceNumber,
     id: String(row.id ?? ''),
     number,
-    customerName: String(row.customerName ?? (source === 'internal' ? 'كاشير' : '')),
+    customerName: String(row.customerName ?? ''),
     phone: String(row.phone ?? ''),
-    itemName: String(row.itemName ?? (source === 'internal' ? 'فاتورة' : '')),
-    quantity: Number(row.quantity ?? 1),
+    itemName: String(row.itemName ?? ''),
+    quantity: Number(row.quantity ?? items.reduce((s, it) => s + it.quantity, 0) ?? 1),
     items,
-    deliveryType: row.deliveryType === 'pickup' || source === 'internal' ? 'pickup' : 'delivery',
+    totalHalalas,
+    payMethod: row.payMethod === 'card' ? 'card' : 'cash',
+    cashierName: String(row.cashierName ?? ''),
+    deliveryType:
+      source === 'internal'
+        ? 'pickup'
+        : row.deliveryType === 'pickup'
+          ? 'pickup'
+          : row.deliveryType === 'car_pickup'
+            ? 'car_pickup'
+            : 'delivery',
+    lat: row.lat == null || row.lat === '' ? null : Number(row.lat),
+    lng: row.lng == null || row.lng === '' ? null : Number(row.lng),
+    mapsUrl: String(row.mapsUrl ?? ''),
     address: String(row.address ?? ''),
     notes: String(row.notes ?? ''),
     status: (row.status ?? 'preparing') as OrderStatus,
@@ -149,11 +200,11 @@ export async function listOrders(cfg: IntegrationConfig): Promise<Order[]> {
   ]);
   if (ext.error) throw new Error(ext.error.message);
   const external = Array.isArray(ext.data)
-    ? (ext.data as Array<Record<string, unknown>>).map((r) => normalize(r, 'external'))
+    ? (ext.data as Array<Record<string, unknown>>).map((r) => normalizeOrderRow(r, 'external'))
     : [];
   const internal =
     !int.error && Array.isArray(int.data)
-      ? (int.data as Array<Record<string, unknown>>).map((r) => normalize(r, 'internal'))
+      ? (int.data as Array<Record<string, unknown>>).map((r) => normalizeOrderRow(r, 'internal'))
       : [];
   return mergeOrderSources(external, internal);
 }
@@ -199,7 +250,11 @@ export async function setStatus(cfg: IntegrationConfig, number: string, status: 
 }
 
 /** إنشاء طلب داخلي من فاتورة الكاشير — الرقم الكامل مخفيّ في Supabase، والعميل يبحث بالرقم القصير الظاهر على الفاتورة. */
-export async function createOrderForInvoice(cfg: IntegrationConfig, inv: Invoice): Promise<void> {
+export async function createOrderForInvoice(
+  cfg: IntegrationConfig,
+  inv: Invoice,
+  cashierName = '',
+): Promise<void> {
   inv.supabaseNumber = inv.no;
   await enqueue({
     id: uuid(),
@@ -208,6 +263,15 @@ export async function createOrderForInvoice(cfg: IntegrationConfig, inv: Invoice
     invoiceNumber: inv.no,
     businessDate: invoiceBusinessDate(inv.no, inv.ts),
     status: 'preparing',
+    items: inv.lines.map((l) => ({
+      name: l.nameAr || l.nameEn,
+      quantity: l.qty,
+      unitPrice: l.price,
+    })),
+    totalHalalas: inv.total,
+    payMethod: inv.pay === 'card' ? 'card' : 'cash',
+    cashierName: (cashierName || '').trim(),
+    notes: inv.extraNote?.trim() ?? '',
     created: new Date().toISOString(),
   });
   await flush(cfg);
@@ -262,6 +326,11 @@ export async function flush(cfg: IntegrationConfig): Promise<void> {
           p_number: op.number,
           p_business_date: op.businessDate ?? null,
           p_status: op.status ?? 'preparing',
+          p_items: op.items ?? [],
+          p_total_amount: op.totalHalalas != null ? op.totalHalalas / 100 : null,
+          p_pay_method: op.payMethod ?? null,
+          p_cashier_name: op.cashierName ?? null,
+          p_notes: op.notes ?? null,
         });
         if (error) throw error;
         const r = data as { ok?: boolean; reason?: string } | null;
@@ -333,8 +402,12 @@ export interface CustomerOrderInput {
   name: string;
   phone: string;
   items: Array<{ id: string | null; name: string; quantity: number }>;
-  deliveryType: 'pickup' | 'delivery';
+  deliveryType: DeliveryType;
   address?: string;
+  lat?: number | null;
+  lng?: number | null;
+  mapsUrl?: string;
+  notes?: string;
 }
 
 const SPAM_MS = 10 * 60 * 1000; // 10 دقائق
@@ -372,10 +445,10 @@ export async function createCustomerOrder(cfg: IntegrationConfig, input: Custome
     p_extra_items: extra,
     p_delivery_type: input.deliveryType,
     p_address: input.address ?? null,
-    p_lat: null,
-    p_lng: null,
-    p_maps_url: null,
-    p_notes: null,
+    p_lat: input.lat ?? null,
+    p_lng: input.lng ?? null,
+    p_maps_url: input.mapsUrl ?? null,
+    p_notes: input.notes ?? null,
   });
   if (error) throw new Error(error.message);
   const r = data as { ok?: boolean; number?: string; reason?: string };

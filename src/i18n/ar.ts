@@ -401,6 +401,8 @@ export const ar: Record<string, string> = {
   'orders.createFail': 'حُفظت الفاتورة، لكن تعذّر إرسال طلب التتبّع (سيُعاد تلقائياً)',
   'orders.fromCashier': 'من الكاشير',
   'orders.fromMenu': 'من المنيو',
+  'orders.cashier': 'الكاشير',
+  'orders.noItems': 'لا توجد بنود محفوظة لهذا الطلب بعد.',
 
   'inc.title': 'الطلبات الواردة',
   'inc.hint': 'طلبات قادمة من Supabase بانتظار قرار الموظف: القبول يُبقي الطلب هنا للطباعة، والرفض يُلغيه في البرنامج الآخر.',
@@ -421,6 +423,9 @@ export const ar: Record<string, string> = {
   'order.phone': 'رقم الجوال',
   'order.type': 'نوع الطلب',
   'order.pickup': 'استلام من المحل',
+  'order.carPickup': 'استلام من السيارة',
+  'order.carDesc': 'وصف السيارة ومكانها',
+  'order.carDescPh': 'مثال: كامري بيضاء، بجانب المدخل — أو ضع إحداثيات موقعك',
   'order.delivery': 'توصيل',
   'order.address': 'العنوان',
   'order.spam': 'يُمنع تكرار الطلب من نفس الرقم قبل 10 دقائق.',

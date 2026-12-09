@@ -116,7 +116,9 @@ describe('views render (smoke)', () => {
     const order = {
       key: 'external:873597', source: 'external' as const, invoiceNumber: '',
       id: 'o1', number: '873597', customerName: 'عميل', phone: '0500000000',
-      itemName: 'لاتيه', quantity: 1, items: [], deliveryType: 'pickup' as const,
+      itemName: 'لاتيه', quantity: 1, items: [{ name: 'لاتيه', quantity: 1, unitPrice: 1600 }],
+      totalHalalas: 1600, payMethod: 'cash' as const, cashierName: '',
+      deliveryType: 'pickup' as const, lat: null, lng: null, mapsUrl: '',
       address: '', notes: '', status: 'preparing' as const,
       createdAt: '2026-12-09T10:00:00Z', updatedAt: '2026-12-09T10:00:00Z',
     };
@@ -124,6 +126,44 @@ describe('views render (smoke)', () => {
     state.orders = [order];
     expect(viewOrders(state)).toContain('class="orders-scroll" id="orders-scroll"');
     expect(viewIncoming(state)).toContain('class="orders-scroll" id="orders-scroll"');
+    state.settings.integration.enabled = false;
+    state.orders = [];
+  });
+
+  it('shows the customer pickup place and location in incoming orders', async () => {
+    const { state } = await import('../src/state');
+    const { deliveryCard, deliveryLabel } = await import('../src/views/incoming');
+    const { viewIncoming } = await import('../src/views/incoming');
+    const mk = (over: Record<string, unknown>) => ({
+      key: 'external:900001', source: 'external' as const, invoiceNumber: '',
+      id: 'x', number: '900001', customerName: 'عميل', phone: '0500000000',
+      itemName: '', quantity: 1, items: [{ name: 'لاتيه', quantity: 1, unitPrice: 1600 }],
+      totalHalalas: 1600, payMethod: 'cash' as const, cashierName: '',
+      lat: null, lng: null, mapsUrl: '', address: '', notes: '',
+      status: 'preparing' as const, createdAt: '2026-12-09T10:00:00Z', updatedAt: '2026-12-09T10:00:00Z',
+      ...over,
+    });
+    const delivery = mk({ deliveryType: 'delivery' as const, address: 'حي النرجس، شارع الأمير سلطان', lat: 24.7, lng: 46.6 });
+    expect(deliveryLabel(delivery as never, 'ar')).toBe('توصيل');
+    expect(deliveryCard(delivery as never, 'ar')).toContain('حي النرجس');
+    expect(deliveryCard(delivery as never, 'ar')).toContain('24.700000');
+    const pickup = mk({ deliveryType: 'pickup' as const });
+    expect(deliveryLabel(pickup as never, 'ar')).toBe('استلام من المحل');
+    expect(deliveryCard(pickup as never, 'ar')).toContain('سيستلم من داخل المحل');
+    const car = mk({
+      deliveryType: 'car_pickup' as const, lat: 24.7136, lng: 46.6753,
+      notes: 'الاستلام من السيارة: كامري بيضاء بجانب المدخل',
+    });
+    expect(deliveryLabel(car as never, 'ar')).toBe('استلام من السيارة 🚗');
+    expect(deliveryCard(car as never, 'ar')).toContain('كامري بيضاء');
+    expect(deliveryCard(car as never, 'ar')).toContain('ينتظر في سيارته');
+
+    state.settings.integration.enabled = true;
+    state.orders = [car as never];
+    const html = viewIncoming(state);
+    expect(html).toContain('استلام من السيارة');
+    expect(html).toContain('كامري بيضاء');
+    expect(html).toContain('24.713600');
     state.settings.integration.enabled = false;
     state.orders = [];
   });

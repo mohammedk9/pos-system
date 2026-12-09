@@ -51,12 +51,17 @@ export function viewOrder(s: State): string {
       <input id="o-phone" inputmode="tel" dir="ltr" placeholder="05xxxxxxxx">
       <label>${esc(t('order.type'))}</label>
       <select id="o-type">
-        <option value="pickup">${esc(t('order.pickup'))}</option>
         <option value="delivery">${esc(t('order.delivery'))}</option>
+        <option value="pickup">${esc(t('order.pickup'))}</option>
+        <option value="car_pickup">${esc(t('order.carPickup'))}</option>
       </select>
-      <div id="o-addr-wrap" style="display:none">
+      <div id="o-addr-wrap">
         <label>${esc(t('order.address'))}</label>
         <input id="o-addr" dir="rtl">
+      </div>
+      <div id="o-car-wrap" hidden>
+        <label>${esc(t('order.carDesc'))}</label>
+        <input id="o-car" dir="rtl" placeholder="${esc(t('order.carDescPh'))}">
       </div>
       <p class="hint">${esc(t('order.spam'))}</p>
       <div class="actions">

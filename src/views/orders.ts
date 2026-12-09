@@ -1,7 +1,9 @@
 import { State } from '../state';
 import { Order, OrderStatus } from '../integrations/orders';
+import { money } from '../store';
 import { t } from '../i18n';
 import { esc, emptyState } from '../ui/kit';
+import { deliveryCard, deliveryLabel, orderDetailRows } from './incoming';
 
 const STATUS_LABEL: Record<OrderStatus, { ar: string; en: string }> = {
   preparing: { ar: 'قيد التحضير', en: 'Preparing' },
@@ -21,10 +23,6 @@ const fmt = (iso: string): string => {
 };
 
 function orderCard(o: Order, lang: 'ar' | 'en'): string {
-  const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
-  const itemsHtml = items
-    .map((it) => `<span class="chip">${esc(it.name)} ×${it.quantity}</span>`)
-    .join(' ');
   const btns = STATUS_ORDER.map(
     (s) =>
       `<button class="ghost" data-set-status="${s}" data-num="${esc(o.number)}" data-key="${esc(o.key)}" ${s === o.status ? 'disabled' : ''}>${esc(statusText(s, lang))}</button>`,
@@ -36,17 +34,25 @@ function orderCard(o: Order, lang: 'ar' | 'en'): string {
     o.source === 'internal'
       ? `<span class="badge soft">${esc(t('orders.fromCashier'))}</span>`
       : `<span class="badge soft">${esc(t('orders.fromMenu'))}</span>`;
+  const titleName =
+    o.source === 'internal'
+      ? o.invoiceNumber || `#${o.number}`
+      : o.customerName || `#${o.number}`;
   const meta = o.source === 'internal'
-    ? `${esc(o.invoiceNumber)} · ${esc(fmt(o.createdAt))}`
-    : `${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}`;
+    ? `${o.payMethod === 'card' ? (lang === 'en' ? 'Card' : 'شبكة') : lang === 'en' ? 'Cash' : 'نقدي'} · ${esc(fmt(o.createdAt))}`
+    : `${esc(deliveryLabel(o, lang))} · ${esc(fmt(o.createdAt))}`;
+  const cashierLine = '';
   return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
     <div class="row" style="border:0;padding:0">
-      <span class="nm"><b>#${esc(o.number)} · ${esc(o.customerName)}</b>
+      <span class="nm"><b>#${esc(o.number)} · ${esc(titleName)}</b>
         <i>${meta}</i></span>
       <span class="badge" role="status" aria-label="${esc(statusText(o.status, lang))}">${esc(statusText(o.status, lang))}</span>
     </div>
-    <div class="chips">${srcTag} ${itemsHtml}</div>
-    ${o.address ? `<p class="muted">📍 ${esc(o.address)}</p>` : ''}
+    <div class="chips">${srcTag}</div>
+    ${deliveryCard(o, lang)}
+    ${orderDetailRows(o, lang)}
+    ${o.totalHalalas > 0 ? `<div class="row total"><span>${esc(t('common.total'))}</span><b>${esc(money(o.totalHalalas))}</b></div>` : ''}
+    ${cashierLine}
     ${o.notes ? `<p class="muted">📝 ${esc(o.notes)}</p>` : ''}
     <div class="acts">${btns}</div>
     <div class="acts">${printBtns}</div>

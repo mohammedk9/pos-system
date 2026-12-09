@@ -167,8 +167,22 @@ export async function submitOrder(): Promise<void> {
   const cfg = state.settings.integration;
   const name = val('o-name');
   const phone = val('o-phone');
-  const type = (val('o-type') as 'pickup' | 'delivery') || 'pickup';
+  const rawType = val('o-type');
+  const type = (rawType === 'pickup' || rawType === 'car_pickup' ? rawType : 'delivery') as
+    | 'delivery'
+    | 'pickup'
+    | 'car_pickup';
   const addr = val('o-addr');
+  const carDesc = type === 'car_pickup' ? val('o-car') : '';
+  const coordMatch = addr.match(/(-?\d{1,3}(?:\.\d+)?)\s*[,،]\s*(-?\d{1,3}(?:\.\d+)?)/);
+  const lat = coordMatch ? Number(coordMatch[1]) : null;
+  const lng = coordMatch ? Number(coordMatch[2]) : null;
+  const looksCoords = lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const notes = carDesc ? `${t('order.carPickup')}: ${carDesc}` : undefined;
+  const address = [
+    addr && !looksCoords ? addr : '',
+    looksCoords ? '' : '',
+  ].filter(Boolean).join(' — ') || (type === 'pickup' ? '' : addr);
   if (!phone) return toast(t('order.errPhone'), true);
   if (!state.orderCart.length) return toast(t('toast.errInput'), true);
   if (type === 'delivery' && !addr) return toast(t('order.errAddr'), true);
@@ -178,7 +192,11 @@ export async function submitOrder(): Promise<void> {
       phone,
       items: state.orderCart.map((c) => ({ id: c.id, name: c.name, quantity: c.qty })),
       deliveryType: type,
-      address: addr,
+      address: type === 'pickup' ? '' : address,
+      lat: looksCoords ? lat : null,
+      lng: looksCoords ? lng : null,
+      mapsUrl: looksCoords ? `https://www.google.com/maps?q=${lat},${lng}` : undefined,
+      notes,
     });
     state.orderCart = [];
     toast(`${t('order.ok')} #${r.number}`);
@@ -214,29 +232,36 @@ export async function printExternalOrder(num: string, paid: boolean): Promise<vo
   if (!o) return;
   const cfg = state.settings.receipt;
   const c = copyFor(cfg, t);
-  const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
-  const lines: Line[] = items.map((it, i) => ({
+  const known = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity, unitPrice: 0 }];
+  const lines: Line[] = known.map((it, i) => ({
     id: i + 1,
     nameAr: it.name,
     nameEn: it.name,
     qty: it.quantity,
-    price: 0,
+    price: it.unitPrice,
     cost: 0,
   }));
+  const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = calc(o.totalHalalas > 0 ? o.totalHalalas : sum, state.settings.vat);
   const inv: Invoice = {
-    no: o.number,
+    no: o.source === 'internal' && o.invoiceNumber ? o.invoiceNumber : o.number,
     uuid: o.id || o.number,
     ts: o.createdAt || new Date().toISOString(),
     lines,
-    pay: 'cash',
-    total: 0,
-    net: 0,
-    vat: 0,
+    pay: o.payMethod,
+    total: o.totalHalalas > 0 ? o.totalHalalas : tax.total,
+    net: tax.net,
+    vat: tax.vat,
     cost: 0,
     mode: state.settings.vat,
     zatca: 'none',
     discount: 0,
-    offerName: o.deliveryType === 'delivery' ? t('order.delivery') : t('order.pickup'),
+    offerName:
+      o.deliveryType === 'delivery'
+        ? t('order.delivery')
+        : o.deliveryType === 'car_pickup'
+          ? t('order.carPickup')
+          : t('order.pickup'),
   };
   const label = paid ? t('order.paid') : t('order.unpaid');
   const images: Parameters<typeof buildJob>[0] = [];
@@ -259,15 +284,15 @@ export async function printOrderInvoice(num: string, paid: boolean): Promise<voi
       await printExternalOrder(o.key, paid);
       return;
     }
-    const menu = await listMenu(cfg);
-    const priceOfName = (nm: string) => menu.find((m) => m.name === nm)?.price ?? 0;
-    const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
+    const items = o.items.length
+      ? o.items
+      : [{ name: o.itemName, quantity: o.quantity, unitPrice: 0 }];
     const lines: Line[] = items.map((it, i) => ({
       id: i + 1,
       nameAr: it.name,
       nameEn: it.name,
       qty: it.quantity,
-      price: priceOfName(it.name),
+      price: it.unitPrice,
       cost: 0,
     }));
     const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);

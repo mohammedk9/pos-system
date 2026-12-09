@@ -502,7 +502,9 @@ function bindInputs(): void {
     }
     if (el.id === 'o-type') {
       const w = document.getElementById('o-addr-wrap') as HTMLElement | null;
-      if (w) w.style.display = el.value === 'delivery' ? 'block' : 'none';
+      const car = document.getElementById('o-car-wrap') as HTMLElement | null;
+      if (w) w.style.display = el.value === 'pickup' ? 'none' : 'block';
+      if (car) car.hidden = el.value !== 'car_pickup';
       return;
     }
     if (el.id.startsWith('r-')) {

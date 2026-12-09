@@ -37,7 +37,9 @@ describe('waiting-app integration', () => {
     const mk = (createdAt: string) => ({
       key: `external:${createdAt}`, source: 'external' as const, invoiceNumber: '',
       id: createdAt, number: createdAt, customerName: '', phone: '', itemName: '', quantity: 1,
-      items: [], deliveryType: 'delivery' as const, address: '', notes: '', status: 'preparing' as const,
+      items: [], totalHalalas: 0, payMethod: 'cash' as const, cashierName: '',
+      deliveryType: 'delivery' as const, lat: null, lng: null, mapsUrl: '',
+      address: '', notes: '', status: 'preparing' as const,
       createdAt, updatedAt: createdAt,
     });
     const list = [mk('2026-11-29T10:00:00Z'), mk('2026-11-29T11:00:00Z')];
@@ -51,14 +53,19 @@ describe('waiting-app integration', () => {
     const ext = {
       key: orderKeyOf('external', '3'), source: 'external' as const, invoiceNumber: '',
       id: 'e1', number: '3', customerName: 'عميل', phone: '0500000000', itemName: 'لاتيه', quantity: 1,
-      items: [], deliveryType: 'pickup' as const, address: '', notes: '', status: 'preparing' as const,
+      items: [{ name: 'لاتيه', quantity: 1, unitPrice: 1600 }], totalHalalas: 1600, payMethod: 'cash' as const, cashierName: '',
+      deliveryType: 'pickup' as const, lat: null, lng: null, mapsUrl: '',
+      address: '', notes: '', status: 'preparing' as const,
       createdAt: '2026-12-09T10:00:00Z', updatedAt: '2026-12-09T10:00:00Z',
     };
     const int = {
       key: orderKeyOf('internal', '3', 'INV-20261209-000003'), source: 'internal' as const,
       invoiceNumber: 'INV-20261209-000003',
-      id: '', number: '3', customerName: 'كاشير', phone: '', itemName: 'فاتورة', quantity: 1,
-      items: [], deliveryType: 'pickup' as const, address: '', notes: '', status: 'preparing' as const,
+      id: '', number: '3', customerName: '', phone: '', itemName: '', quantity: 2,
+      items: [{ name: 'لاتيه', quantity: 2, unitPrice: 1200 }], totalHalalas: 2400,
+      payMethod: 'cash' as const, cashierName: 'أحمد',
+      deliveryType: 'pickup' as const, lat: null, lng: null, mapsUrl: '',
+      address: '', notes: '', status: 'preparing' as const,
       createdAt: '2026-12-09T19:24:59Z', updatedAt: '2026-12-09T19:24:59Z',
     };
     const merged = mergeOrderSources([ext], [int, int]);
@@ -67,6 +74,37 @@ describe('waiting-app integration', () => {
     expect(merged[0].number).toBe('3');
     expect(merged[0].key).toBe('internal:INV-20261209-000003');
     expect(new Set(merged.map((o) => o.key)).size).toBe(2);
+  });
+
+  it('converts Supabase riyal prices to halalas when normalizing', async () => {
+    const { normalizeOrderRow } = await import('../src/integrations/orders');
+    const ext = normalizeOrderRow({
+      number: '873597', status: 'preparing', totalAmount: 24,
+      items: [{ name: 'لاتيه', quantity: 2, unitPrice: 12 }],
+    });
+    expect(ext.items[0].unitPrice).toBe(1200); // 12 ر.س ← 1200 هللة
+    expect(ext.totalHalalas).toBe(2400);
+    const int = normalizeOrderRow({
+      number: '3', status: 'preparing', invoiceNumber: 'INV-20261209-000003', totalHalalas: 2400,
+      items: [{ name: 'لاتيه', quantity: 2, unitPriceHalalas: 1200 }],
+    }, 'internal');
+    expect(int.items[0].unitPrice).toBe(1200);
+    expect(int.totalHalalas).toBe(2400);
+  });
+
+  it('keeps car pickup distinct from delivery when normalizing', async () => {
+    const { normalizeOrderRow } = await import('../src/integrations/orders');
+    const base = { number: '900001', status: 'preparing', customerName: 'عميل', phone: '0500000000' };
+    expect(normalizeOrderRow({ ...base, deliveryType: 'delivery' }).deliveryType).toBe('delivery');
+    expect(normalizeOrderRow({ ...base, deliveryType: 'pickup' }).deliveryType).toBe('pickup');
+    expect(normalizeOrderRow({ ...base, deliveryType: 'car_pickup' }).deliveryType).toBe('car_pickup');
+    const located = normalizeOrderRow({
+      ...base, deliveryType: 'car_pickup', lat: 24.7136, lng: 46.6753,
+      mapsUrl: 'https://www.google.com/maps?q=24.7136,46.6753',
+      notes: 'الاستلام من السيارة: كامري بيضاء بجانب المدخل',
+    });
+    expect(located.lat).toBe(24.7136);
+    expect(located.mapsUrl).toContain('google.com/maps');
   });
 
   it('tracks staff acceptance per order number', async () => {
@@ -91,13 +129,15 @@ describe('waiting-app integration', () => {
       lines: [{ id: 1, nameAr: 'قهوة', nameEn: 'Coffee', qty: 2, price: 1000, cost: 0 }],
       pay: 'cash', total: 2000, net: 2000, vat: 0, cost: 0, mode: 'none',
     };
-    await createOrderForInvoice(disabled, inv);
+    await createOrderForInvoice(disabled, inv, 'أحمد');
     expect(inv.supabaseNumber).toBe('INV-20261209-000009');
     const ops = JSON.parse(mem.get('orders:outbox')!) as Array<Record<string, unknown>>;
     expect(ops).toHaveLength(1);
     expect(ops[0]).toMatchObject({
       kind: 'internal-create', number: '9',
       invoiceNumber: 'INV-20261209-000009', businessDate: '2026-12-09', status: 'preparing',
+      items: [{ name: 'قهوة', quantity: 2, unitPrice: 1000 }],
+      totalHalalas: 2000, payMethod: 'cash', cashierName: 'أحمد',
     });
   });
 

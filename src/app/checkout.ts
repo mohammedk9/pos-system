@@ -110,7 +110,11 @@ export async function checkout(pay: 'cash' | 'card'): Promise<void> {
 
   if (state.settings.integration.enabled && state.settings.integration.createOnInvoice) {
     try {
-      await createOrderForInvoice(state.settings.integration, inv);
+      await createOrderForInvoice(
+        state.settings.integration,
+        inv,
+        state.settings.receipt.employee,
+      );
       await saveInvoice(inv); // حفظ ربط الرقم الكامل فور إضافته للفاتورة
     } catch (e) {
       toast(`${t('orders.createFail')}: ${(e as Error).message}`, true);
