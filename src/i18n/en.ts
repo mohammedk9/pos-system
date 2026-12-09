@@ -399,6 +399,8 @@ export const en: Record<string, string> = {
   'orders.newArrived': 'New order arrived',
   'orders.updateFail': 'Update failed',
   'orders.createFail': 'Invoice saved, but tracking order could not be sent (will retry)',
+  'orders.fromCashier': 'From cashier',
+  'orders.fromMenu': 'From menu',
 
   'inc.title': 'Incoming orders',
   'inc.hint': 'Orders arriving from Supabase awaiting a staff decision: Accept keeps it here for printing; Reject cancels it in the other app.',

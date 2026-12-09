@@ -15,6 +15,8 @@ import {
   listOrders,
   ordersAfter,
   alertNewOrder,
+  orderKeyOf,
+  setInternalOrderStatus,
   setStatus as setOrderStatus,
   signOut as ordersSignOut,
   testConnection,
@@ -108,12 +110,21 @@ export async function logoutIntegration(): Promise<void> {
   toast(t('set.intCleared'));
 }
 
-/** تغيير حالة طلب (تحديث محلي فوري ثم إرسال) */
-export async function changeOrderStatus(status: OrderStatus, num: string): Promise<void> {
-  state.orders = state.orders.map((o) => (o.number === num ? { ...o, status } : o));
+/** تغيير حالة طلب (تحديث محلي فوري ثم إرسال) — بالرقم أو بالمفتاح الفريد */
+export async function changeOrderStatus(status: OrderStatus, num: string, key?: string): Promise<void> {
+  const targetKey = key || num;
+  state.orders = state.orders.map((o) =>
+    o.key === targetKey || o.number === num ? { ...o, status } : o,
+  );
   render();
   try {
-    await setOrderStatus(state.settings.integration, num, status);
+    const order = state.orders.find((o) => o.key === targetKey) ??
+      state.orders.find((o) => o.number === num);
+    if (order?.source === 'internal') {
+      await setInternalOrderStatus(state.settings.integration, order.invoiceNumber || num, status);
+    } else {
+      await setOrderStatus(state.settings.integration, num, status);
+    }
     toast(`${t('orders.updated')} #${num}`);
   } catch (e) {
     toast(`${t('orders.updateFail')}: ${(e as Error).message}`, true);
@@ -178,23 +189,28 @@ export async function submitOrder(): Promise<void> {
 }
 
 /** قبول طلب وارد محلياً (قرار الموظف) */
-export async function acceptOrder(num: string): Promise<void> {
-  if (!state.acceptedOrders.includes(num)) state.acceptedOrders = [...state.acceptedOrders, num];
+export async function acceptOrder(num: string, key?: string): Promise<void> {
+  const id = key || num;
+  if (!state.acceptedOrders.includes(id)) state.acceptedOrders = [...state.acceptedOrders, id];
   await save('orders:accepted', state.acceptedOrders);
   toast(`${t('inc.accepted')} #${num}`);
   render();
 }
 
 /** رفض طلب وارد: إزالة القبول + إلغاء في البرنامج الآخر */
-export async function rejectOrder(num: string): Promise<void> {
-  state.acceptedOrders = state.acceptedOrders.filter((n) => n !== num);
+export async function rejectOrder(num: string, key?: string): Promise<void> {
+  const id = key || num;
+  state.acceptedOrders = state.acceptedOrders.filter((n) => n !== id && n !== num);
   await save('orders:accepted', state.acceptedOrders);
-  await changeOrderStatus('cancelled', num);
+  await changeOrderStatus('cancelled', num, key);
 }
+
+const findOrder = (numOrKey: string) =>
+  state.orders.find((o) => o.key === numOrKey) ?? state.orders.find((o) => o.number === numOrKey);
 
 /** طباعة طلب البرنامج الآخر: نسخة كاشير + فاتورة (مدفوع/غير مدفوع) عبر الطابعة الحرارية */
 export async function printExternalOrder(num: string, paid: boolean): Promise<void> {
-  const o = state.orders.find((x) => x.number === num);
+  const o = findOrder(num);
   if (!o) return;
   const cfg = state.settings.receipt;
   const c = copyFor(cfg, t);
@@ -237,8 +253,12 @@ export async function printOrderInvoice(num: string, paid: boolean): Promise<voi
   const cfg = state.settings.integration;
   try {
     const orders = await listOrders(cfg);
-    const o = orders.find((x) => x.number === num);
+    const o = orders.find((x) => x.key === num) ?? orders.find((x) => x.number === num);
     if (!o) return;
+    if (o.source === 'internal') {
+      await printExternalOrder(o.key, paid);
+      return;
+    }
     const menu = await listMenu(cfg);
     const priceOfName = (nm: string) => menu.find((m) => m.name === nm)?.price ?? 0;
     const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];

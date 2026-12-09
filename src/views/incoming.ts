@@ -12,20 +12,27 @@ const fmt = (iso: string): string => {
 function incomingCard(o: Order, lang: 'ar' | 'en', accepted: string[]): string {
   const items = o.items.length ? o.items : [{ name: o.itemName, quantity: o.quantity }];
   const itemsHtml = items.map((it) => `<span class="chip">${esc(it.name)} ×${it.quantity}</span>`).join(' ');
-  const isAcc = isAccepted(accepted, o.number);
+  const isAcc = isAccepted(accepted, o.key) || isAccepted(accepted, o.number);
+  const srcTag =
+    o.source === 'internal'
+      ? `<span class="badge soft">${esc(t('orders.fromCashier'))}</span>`
+      : `<span class="badge soft">${esc(t('orders.fromMenu'))}</span>`;
   const actions = isAcc
     ? `<span class="badge soft">✓ ${esc(t('inc.accepted'))}</span>
-       <button class="ghost" data-print-ext="${esc(o.number)}">🖨 ${lang === 'en' ? 'Print' : 'طباعة'}</button>
-       <button class="ghost" data-reject-order="${esc(o.number)}">${esc(t('inc.reject'))}</button>`
-    : `<button class="primary" data-accept-order="${esc(o.number)}">✓ ${esc(t('inc.accept'))}</button>
-       <button class="ghost" data-reject-order="${esc(o.number)}">${esc(t('inc.reject'))}</button>`;
+       <button class="ghost" data-print-ext="${esc(o.key)}">🖨 ${lang === 'en' ? 'Print' : 'طباعة'}</button>
+       <button class="ghost" data-reject-order="${esc(o.key)}" data-num="${esc(o.number)}">${esc(t('inc.reject'))}</button>`
+    : `<button class="primary" data-accept-order="${esc(o.key)}" data-num="${esc(o.number)}">✓ ${esc(t('inc.accept'))}</button>
+       <button class="ghost" data-reject-order="${esc(o.key)}" data-num="${esc(o.number)}">${esc(t('inc.reject'))}</button>`;
+  const meta = o.source === 'internal'
+    ? `${esc(o.invoiceNumber)} · ${esc(fmt(o.createdAt))}`
+    : `${esc(o.phone)} · ${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}`;
   return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
     <div class="row" style="border:0;padding:0">
       <span class="nm"><b>#${esc(o.number)} · ${esc(o.customerName)}</b>
-        <i>${esc(o.phone)} · ${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}</i></span>
+        <i>${meta}</i></span>
       <span class="badge" role="status">${esc(t('inc.pendingReview'))}</span>
     </div>
-    <div class="chips">${itemsHtml}</div>
+    <div class="chips">${srcTag} ${itemsHtml}</div>
     ${o.address ? `<p class="muted">📍 ${esc(o.address)}</p>` : ''}
     ${o.notes ? `<p class="muted">📝 ${esc(o.notes)}</p>` : ''}
     <div class="acts">${actions}</div>

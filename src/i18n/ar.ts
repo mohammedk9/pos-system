@@ -399,6 +399,8 @@ export const ar: Record<string, string> = {
   'orders.newArrived': 'طلب جديد وصل',
   'orders.updateFail': 'تعذّر التحديث',
   'orders.createFail': 'حُفظت الفاتورة، لكن تعذّر إرسال طلب التتبّع (سيُعاد تلقائياً)',
+  'orders.fromCashier': 'من الكاشير',
+  'orders.fromMenu': 'من المنيو',
 
   'inc.title': 'الطلبات الواردة',
   'inc.hint': 'طلبات قادمة من Supabase بانتظار قرار الموظف: القبول يُبقي الطلب هنا للطباعة، والرفض يُلغيه في البرنامج الآخر.',

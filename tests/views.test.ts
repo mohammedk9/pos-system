@@ -114,6 +114,7 @@ describe('views render (smoke)', () => {
     state.setupBarDismissed = false;
 
     const order = {
+      key: 'external:873597', source: 'external' as const, invoiceNumber: '',
       id: 'o1', number: '873597', customerName: 'عميل', phone: '0500000000',
       itemName: 'لاتيه', quantity: 1, items: [], deliveryType: 'pickup' as const,
       address: '', notes: '', status: 'preparing' as const,

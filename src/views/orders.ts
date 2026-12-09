@@ -27,18 +27,25 @@ function orderCard(o: Order, lang: 'ar' | 'en'): string {
     .join(' ');
   const btns = STATUS_ORDER.map(
     (s) =>
-      `<button class="ghost" data-set-status="${s}" data-num="${esc(o.number)}" ${s === o.status ? 'disabled' : ''}>${esc(statusText(s, lang))}</button>`,
+      `<button class="ghost" data-set-status="${s}" data-num="${esc(o.number)}" data-key="${esc(o.key)}" ${s === o.status ? 'disabled' : ''}>${esc(statusText(s, lang))}</button>`,
   ).join('');
-  const printBtns = `<button class="ghost" data-print-ext="${esc(o.number)}">🖨 ${lang === 'en' ? 'Print order' : 'طباعة الطلب'}</button>
-    <button class="ghost" data-print-paid="${esc(o.number)}">🖨 ${lang === 'en' ? 'Paid' : 'مدفوع'}</button>
-    <button class="ghost" data-print-unpaid="${esc(o.number)}">🖨 ${lang === 'en' ? 'Unpaid' : 'غير مدفوع'}</button>`;
+  const printBtns = `<button class="ghost" data-print-ext="${esc(o.key)}">🖨 ${lang === 'en' ? 'Print order' : 'طباعة الطلب'}</button>
+    <button class="ghost" data-print-paid="${esc(o.key)}">🖨 ${lang === 'en' ? 'Paid' : 'مدفوع'}</button>
+    <button class="ghost" data-print-unpaid="${esc(o.key)}">🖨 ${lang === 'en' ? 'Unpaid' : 'غير مدفوع'}</button>`;
+  const srcTag =
+    o.source === 'internal'
+      ? `<span class="badge soft">${esc(t('orders.fromCashier'))}</span>`
+      : `<span class="badge soft">${esc(t('orders.fromMenu'))}</span>`;
+  const meta = o.source === 'internal'
+    ? `${esc(o.invoiceNumber)} · ${esc(fmt(o.createdAt))}`
+    : `${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}`;
   return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
     <div class="row" style="border:0;padding:0">
       <span class="nm"><b>#${esc(o.number)} · ${esc(o.customerName)}</b>
-        <i>${o.deliveryType === 'pickup' ? (lang === 'en' ? 'Pickup' : 'استلام') : lang === 'en' ? 'Delivery' : 'توصيل'} · ${esc(fmt(o.createdAt))}</i></span>
+        <i>${meta}</i></span>
       <span class="badge" role="status" aria-label="${esc(statusText(o.status, lang))}">${esc(statusText(o.status, lang))}</span>
     </div>
-    <div class="chips">${itemsHtml}</div>
+    <div class="chips">${srcTag} ${itemsHtml}</div>
     ${o.address ? `<p class="muted">📍 ${esc(o.address)}</p>` : ''}
     ${o.notes ? `<p class="muted">📝 ${esc(o.notes)}</p>` : ''}
     <div class="acts">${btns}</div>

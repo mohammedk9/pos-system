@@ -35,6 +35,7 @@ describe('waiting-app integration', () => {
   it('detects orders newer than the last seen timestamp', async () => {
     const { ordersAfter } = await import('../src/integrations/orders');
     const mk = (createdAt: string) => ({
+      key: `external:${createdAt}`, source: 'external' as const, invoiceNumber: '',
       id: createdAt, number: createdAt, customerName: '', phone: '', itemName: '', quantity: 1,
       items: [], deliveryType: 'delivery' as const, address: '', notes: '', status: 'preparing' as const,
       createdAt, updatedAt: createdAt,
@@ -43,6 +44,29 @@ describe('waiting-app integration', () => {
     expect(ordersAfter(list, '2026-11-29T10:30:00Z')).toHaveLength(1);
     expect(ordersAfter(list, '')).toHaveLength(2);
     expect(ordersAfter(list, '2026-11-29T12:00:00Z')).toHaveLength(0);
+  });
+
+  it('merges cashier invoices with menu orders under unique keys', async () => {
+    const { mergeOrderSources, orderKeyOf } = await import('../src/integrations/orders');
+    const ext = {
+      key: orderKeyOf('external', '3'), source: 'external' as const, invoiceNumber: '',
+      id: 'e1', number: '3', customerName: 'عميل', phone: '0500000000', itemName: 'لاتيه', quantity: 1,
+      items: [], deliveryType: 'pickup' as const, address: '', notes: '', status: 'preparing' as const,
+      createdAt: '2026-12-09T10:00:00Z', updatedAt: '2026-12-09T10:00:00Z',
+    };
+    const int = {
+      key: orderKeyOf('internal', '3', 'INV-20261209-000003'), source: 'internal' as const,
+      invoiceNumber: 'INV-20261209-000003',
+      id: '', number: '3', customerName: 'كاشير', phone: '', itemName: 'فاتورة', quantity: 1,
+      items: [], deliveryType: 'pickup' as const, address: '', notes: '', status: 'preparing' as const,
+      createdAt: '2026-12-09T19:24:59Z', updatedAt: '2026-12-09T19:24:59Z',
+    };
+    const merged = mergeOrderSources([ext], [int, int]);
+    expect(merged).toHaveLength(2);
+    expect(merged[0].source).toBe('internal'); // الأحدث أولاً — نفس صف صورتك في Supabase
+    expect(merged[0].number).toBe('3');
+    expect(merged[0].key).toBe('internal:INV-20261209-000003');
+    expect(new Set(merged.map((o) => o.key)).size).toBe(2);
   });
 
   it('tracks staff acceptance per order number', async () => {

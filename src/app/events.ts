@@ -346,7 +346,7 @@ async function handleSettingsClick(d: DOMStringMap): Promise<void> {
   if (d.intTest !== undefined) return void (await testIntegration());
   if (d.intLogout !== undefined) return void (await logoutIntegration());
   if (d.ordersRefresh !== undefined) return void (await refreshOrders());
-  if (d.setStatus && d.num) return void (await changeOrderStatus(d.setStatus as OrderStatus, d.num));
+  if (d.setStatus && d.num) return void (await changeOrderStatus(d.setStatus as OrderStatus, d.num, d.key));
   if (d.printPaid) return void (await printOrderInvoice(d.printPaid, true));
   if (d.printUnpaid) return void (await printOrderInvoice(d.printUnpaid, false));
   if (d.printExt) {
@@ -357,8 +357,8 @@ async function handleSettingsClick(d: DOMStringMap): Promise<void> {
     }
     return;
   }
-  if (d.acceptOrder) return void (await acceptOrder(d.acceptOrder));
-  if (d.rejectOrder) return void (await rejectOrder(d.rejectOrder));
+  if (d.acceptOrder) return void (await acceptOrder(d.num || d.acceptOrder, d.acceptOrder));
+  if (d.rejectOrder) return void (await rejectOrder(d.num || d.rejectOrder, d.rejectOrder));
   if (d.oadd) return void addOrderItem(d.oadd);
   if (d.odec) return void decOrderItem(d.odec);
   if (d.oclear !== undefined) {

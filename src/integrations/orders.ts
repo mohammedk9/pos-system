@@ -8,7 +8,14 @@ import { invoiceBusinessDate, invoiceSerial } from '../counter';
 
 export type OrderStatus = 'preparing' | 'ready' | 'cancelled' | 'delivered';
 
+export type OrderSource = 'external' | 'internal';
+
 export interface Order {
+  /** مفتاح فريد للواجهة: ‏external:<number> أو internal:<invoiceNumber> */
+  key: string;
+  source: OrderSource;
+  /** الرقم الكامل المخفي لطلبات الكاشير الداخلية (INV-YYYYMMDD-XXXXXX)، فارغ للخارجية */
+  invoiceNumber: string;
   id: string;
   number: string;
   customerName: string;
@@ -23,6 +30,10 @@ export interface Order {
   createdAt: string;
   updatedAt: string;
 }
+
+/** مفتاح طلب فريد يجمع المصدرين دون تصادم أرقام (نفس الرقم القصير قد يتكرر بين الجدولين) */
+export const orderKeyOf = (source: OrderSource, number: string, invoiceNumber = ''): string =>
+  source === 'internal' ? `internal:${invoiceNumber || number}` : `external:${number}`;
 
 const OUTBOX_KEY = 'orders:outbox';
 
@@ -71,24 +82,42 @@ async function ensureSession(cfg: IntegrationConfig): Promise<SupabaseClient> {
 
 /* --------------------------------------------------------------- الطلبات */
 
-function normalize(row: Record<string, unknown>): Order {
+function normalize(row: Record<string, unknown>, source: OrderSource = 'external'): Order {
   const rawItems = Array.isArray(row.items) ? (row.items as Array<Record<string, unknown>>) : [];
   const items = rawItems.map((it) => ({ name: String(it.name ?? ''), quantity: Number(it.quantity ?? 1) }));
+  const number = String(row.number ?? '');
+  const invoiceNumber = source === 'internal' ? String(row.invoiceNumber ?? '') : '';
   return {
+    key: orderKeyOf(source, number, invoiceNumber),
+    source,
+    invoiceNumber,
     id: String(row.id ?? ''),
-    number: String(row.number ?? ''),
-    customerName: String(row.customerName ?? ''),
+    number,
+    customerName: String(row.customerName ?? (source === 'internal' ? 'كاشير' : '')),
     phone: String(row.phone ?? ''),
-    itemName: String(row.itemName ?? ''),
+    itemName: String(row.itemName ?? (source === 'internal' ? 'فاتورة' : '')),
     quantity: Number(row.quantity ?? 1),
     items,
-    deliveryType: row.deliveryType === 'pickup' ? 'pickup' : 'delivery',
+    deliveryType: row.deliveryType === 'pickup' || source === 'internal' ? 'pickup' : 'delivery',
     address: String(row.address ?? ''),
     notes: String(row.notes ?? ''),
     status: (row.status ?? 'preparing') as OrderStatus,
     createdAt: String(row.createdAt ?? ''),
     updatedAt: String(row.updatedAt ?? ''),
   };
+}
+
+/** دمج طلبات المنيو الخارجية مع طلبات فواتير الكاشير الداخلية في قائمة واحدة مرتبة زمنياً */
+export function mergeOrderSources(external: Order[], internal: Order[]): Order[] {
+  const seen = new Set<string>();
+  const out: Order[] = [];
+  for (const o of [...external, ...internal]) {
+    if (seen.has(o.key)) continue;
+    seen.add(o.key);
+    out.push(o);
+  }
+  out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return out;
 }
 
 /** اختبار الاتصال: رابط/مفتاح/دخول/صلاحية موظف. */
@@ -107,13 +136,26 @@ export async function testConnection(cfg: IntegrationConfig): Promise<{ ok: bool
   }
 }
 
-/** قائمة الطلبات الخارجية. معطّل = قائمة فارغة بلا اتصال. */
+/**
+ * قائمة الطلبات الكاملة للكاشير: طلبات المنيو الخارجية + طلبات فواتير الكاشير الداخلية.
+ * فشل جلب الداخلية (مثلاً قبل تشغيل هجرة 0024) لا يُسقط الخارجية أبداً.
+ */
 export async function listOrders(cfg: IntegrationConfig): Promise<Order[]> {
   if (!integrationReady(cfg)) return [];
   const db = await ensureSession(cfg);
-  const { data, error } = await db.rpc('admin_list_external_orders', { p_status: null, p_search: null, p_limit: 200 });
-  if (error) throw new Error(error.message);
-  return Array.isArray(data) ? (data as Array<Record<string, unknown>>).map(normalize) : [];
+  const [ext, int] = await Promise.all([
+    db.rpc('admin_list_external_orders', { p_status: null, p_search: null, p_limit: 200 }),
+    db.rpc('admin_list_orders', { p_status: null, p_search: null, p_limit: 200 }),
+  ]);
+  if (ext.error) throw new Error(ext.error.message);
+  const external = Array.isArray(ext.data)
+    ? (ext.data as Array<Record<string, unknown>>).map((r) => normalize(r, 'external'))
+    : [];
+  const internal =
+    !int.error && Array.isArray(int.data)
+      ? (int.data as Array<Record<string, unknown>>).map((r) => normalize(r, 'internal'))
+      : [];
+  return mergeOrderSources(external, internal);
 }
 
 /** هل قبل الموظف هذا الطلب محلياً؟ */
