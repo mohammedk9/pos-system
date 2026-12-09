@@ -30,7 +30,7 @@ describe('checkout flow (integration)', () => {
     state.settings.vat = 'incl';
     state.day = '2026-11-29';
     state.products = [
-      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: 'قهوة', barcode: '', active: true },
+      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: 'قهوة', barcode: '', active: true, stock: 0 },
     ];
     state.cart = new Map([[1, 2]]);
 

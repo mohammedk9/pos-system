@@ -49,11 +49,19 @@ interface FocusSnapshot {
   start: number | null;
   end: number | null;
   scrollTop: number;
+  ordersScrollTop: number;
 }
 
 function snapshotFocus(app: HTMLElement): FocusSnapshot {
   const el = document.activeElement as HTMLElement | null;
-  const snap: FocusSnapshot = { id: null, start: null, end: null, scrollTop: app.scrollTop };
+  const ordersScroll = document.getElementById('orders-scroll');
+  const snap: FocusSnapshot = {
+    id: null,
+    start: null,
+    end: null,
+    scrollTop: app.scrollTop,
+    ordersScrollTop: ordersScroll?.scrollTop ?? 0,
+  };
   if (el && app.contains(el)) {
     snap.id = el.id || null;
     const inp = el as HTMLInputElement;
@@ -67,6 +75,8 @@ function snapshotFocus(app: HTMLElement): FocusSnapshot {
 
 function restoreFocus(app: HTMLElement, snap: FocusSnapshot): void {
   app.scrollTop = snap.scrollTop;
+  const ordersScroll = document.getElementById('orders-scroll');
+  if (ordersScroll) ordersScroll.scrollTop = snap.ordersScrollTop;
   if (!snap.id) return;
   const el = document.getElementById(snap.id) as HTMLInputElement | null;
   if (!el || !app.contains(el)) return;

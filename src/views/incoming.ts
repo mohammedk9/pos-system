@@ -53,6 +53,6 @@ export function viewIncoming(s: State): string {
     </div>
     <p class="muted">${esc(t('inc.hint'))}</p>
     ${s.ordersError ? `<p class="warn">${esc(s.ordersError)}</p>` : ''}
-    ${list}
+    <div class="orders-scroll" id="orders-scroll">${list}</div>
   </section>`;
 }

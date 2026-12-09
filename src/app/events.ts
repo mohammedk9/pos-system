@@ -5,11 +5,12 @@ import { t } from '../i18n';
 import { toast, confirm } from '../ui/kit';
 import { addToCart, decFromCart } from '../cart';
 import { resetCounter } from '../counter';
-import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth, invoicesRange, shiftDay } from '../reports';
+import { mergeImportedProducts, persistProducts } from '../products';
+import { loadExpenses, loadInvoices, recentInvoices, yearSales, listMonths, loadMonth, invoicesBetween, previousRange, invoicesRange, shiftDay } from '../reports';
 import { doExport, doImport, pickLogo, onFileLogo } from '../files';
 import { paintPreview, collectReceipt } from '../preview';
 import { runAI, saveAI, runOffers, toggleOffer, removeOffer, sendChat } from '../ai-actions';
-import { showHelp, showTour } from '../guide';
+import { dismissSetupBar, showHelp, showTour } from '../guide';
 import { render, toHalalas, val } from './helpers';
 import { checkout, deleteProduct, editInvoice, openGoals, openProduct, printInvoice, showInvoice, updateProductPreview, undoCheckout, voidInvoice } from './checkout';
 import { runZatcaCompliance, runZatcaCsr, runZatcaProbe, runZatcaProduction, sendToZatca, showZatcaQr } from './zatca-actions';
@@ -32,16 +33,51 @@ export async function loadDay(force = false): Promise<void> {
   if (state.period === 'today' || !state.periodInvoices.length) state.periodInvoices = state.invoices;
 }
 
-/** تحميل فواتير الفترة المختارة (أسبوع/شهر) */
+/** تحميل فواتير ومصروفات الفترة المختارة (سريعة/يوم محدد/نطاق مخصص) */
 export async function loadPeriod(): Promise<void> {
   if (state.period === 'today') {
     state.periodInvoices = state.invoices;
+    state.periodExpenses = state.expenses;
     state.prevInvoices = await loadInvoices(shiftDay(state.day, -1));
+    return;
+  }
+  if (state.period === 'yesterday') {
+    const y = shiftDay(state.day, -1);
+    const range = await invoicesBetween(y, y);
+    state.periodInvoices = range.invoices;
+    state.periodExpenses = range.expenses;
+    state.prevInvoices = await loadInvoices(shiftDay(y, -1));
+    return;
+  }
+  if (state.period === 'day') {
+    const d = state.periodDay || state.day;
+    const range = await invoicesBetween(d, d);
+    state.periodInvoices = range.invoices;
+    state.periodExpenses = range.expenses;
+    state.prevInvoices = await loadInvoices(shiftDay(d, -1));
+    return;
+  }
+  if (state.period === 'custom') {
+    const from = state.periodFrom;
+    const to = state.periodTo;
+    if (!from || !to || from > to) {
+      state.periodInvoices = [];
+      state.periodExpenses = [];
+      state.prevInvoices = [];
+      return;
+    }
+    const range = await invoicesBetween(from, to);
+    state.periodInvoices = range.invoices;
+    state.periodExpenses = range.expenses;
+    const prev = previousRange(from, to);
+    state.prevInvoices = (await invoicesBetween(prev.from, prev.to)).invoices;
     return;
   }
   const days = state.period === 'week' ? 7 : 30;
   state.periodInvoices = await recentInvoices(days);
   state.prevInvoices = await invoicesRange(shiftDay(state.day, -days), days);
+  const from = shiftDay(state.day, -(days - 1));
+  state.periodExpenses = (await invoicesBetween(from, state.day)).expenses;
 }
 
 /** تحميل قائمة الأشهر واختيار الشهر الحالي إن لم يُحدَّد */
@@ -127,6 +163,11 @@ function bindClick(): void {
       await voidInvoice(d.void);
       return;
     }
+    if (d.setupDismiss !== undefined) {
+      await dismissSetupBar();
+      render();
+      return;
+    }
     if (d.help !== undefined) {
       showHelp();
       return;
@@ -199,6 +240,10 @@ function bindClick(): void {
       exportProductsCsv(state.products);
       return;
     }
+    if (d.impProducts !== undefined) {
+      (document.getElementById('products-csv') as HTMLInputElement | null)?.click();
+      return;
+    }
     if (d.expInv !== undefined) {
       const { exportInvoicesCsv } = await import('../exports');
       const src = state.period === 'today' ? state.invoices : state.periodInvoices;
@@ -220,7 +265,26 @@ function bindClick(): void {
       return;
     }
     if (d.period) {
-      state.period = d.period as 'today' | 'week' | 'month';
+      state.period = d.period as typeof state.period;
+      if (state.period === 'day' && !state.periodDay) state.periodDay = state.day;
+      if (state.period === 'custom') {
+        if (!state.periodFrom) state.periodFrom = shiftDay(state.day, -6);
+        if (!state.periodTo) state.periodTo = state.day;
+        if (state.periodFrom > state.periodTo) state.periodFrom = state.periodTo;
+      }
+      await loadPeriod();
+      render();
+      return;
+    }
+    if (d.periodPrev !== undefined) {
+      state.periodDay = shiftDay(state.periodDay || state.day, -1);
+      await loadPeriod();
+      render();
+      return;
+    }
+    if (d.periodNext !== undefined) {
+      const next = shiftDay(state.periodDay || state.day, 1);
+      if (next <= state.day) state.periodDay = next;
       await loadPeriod();
       render();
       return;
@@ -389,6 +453,45 @@ function bindInputs(): void {
     }
     if (el.id === 'file' && el.files?.[0]) {
       await doImport(el.files[0]);
+      return;
+    }
+    if (el.id === 'products-csv' && el.files?.[0]) {
+      try {
+        const { parseCsv, csvRowsToProducts } = await import('../exports');
+        const imported = csvRowsToProducts(parseCsv(await el.files[0].text()));
+        if (!imported.length) {
+          toast(t('prod.importCsvEmpty'), true);
+          return;
+        }
+        const merged = mergeImportedProducts(state.products, imported);
+        state.products = merged.list;
+        await persistProducts(state.products);
+        toast(`${t('prod.importCsvDone')} (${merged.added} + ${merged.updated})`);
+        render();
+      } catch {
+        toast(t('prod.importCsvEmpty'), true);
+      } finally {
+        el.value = '';
+      }
+      return;
+    }
+    if (el.id === 'period-day' && el.value) {
+      state.period = 'day';
+      state.periodDay = el.value > state.day ? state.day : el.value;
+      await loadPeriod();
+      render();
+      return;
+    }
+    if ((el.id === 'period-from' || el.id === 'period-to') && el.value) {
+      state.period = 'custom';
+      if (el.id === 'period-from') state.periodFrom = el.value;
+      else state.periodTo = el.value;
+      if (state.periodFrom && state.periodTo && state.periodFrom > state.periodTo) {
+        if (el.id === 'period-from') state.periodTo = state.periodFrom;
+        else state.periodFrom = state.periodTo;
+      }
+      await loadPeriod();
+      render();
       return;
     }
     if (el.id === 'lang') {

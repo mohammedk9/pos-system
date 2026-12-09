@@ -3,7 +3,7 @@ import { Expense, Invoice, Product, Settings } from './store';
 import type { MenuItem } from './integrations/orders';
 
 export type Tab = 'sell' | 'products' | 'acct' | 'ai' | 'settings' | 'orders' | 'incoming' | 'order';
-export type Period = 'today' | 'week' | 'month';
+export type Period = 'today' | 'yesterday' | 'week' | 'month' | 'day' | 'custom';
 export type OrdersStatus = 'off' | 'connecting' | 'online' | 'error';
 
 export interface State {
@@ -27,7 +27,11 @@ export interface State {
   prodSort: 'name' | 'price-asc' | 'price-desc' | 'stock' | 'margin';
   /** فلترة شاشة المنتجات */
   prodFilter: 'all' | 'active' | 'archived' | 'low';
-  period: Period; // فترة التقارير
+  period: Period; // فترة التقارير (سريعة أو يوم محدد أو نطاق مخصص)
+  periodDay: string; // اليوم المحدد في وضع day بصيغة YYYY-MM-DD
+  periodFrom: string; // بداية النطاق المخصص
+  periodTo: string; // نهاية النطاق المخصص
+  periodExpenses: Expense[]; // مصروفات النطاق المحدد (للحساب الصافي)
   rankKey: 'qty' | 'profit';
   tab: Tab;
   installPrompt: unknown;
@@ -50,6 +54,8 @@ export interface State {
   busy: boolean;
   /** مجموعات الفترة السابقة للمقارنة (أمس / الأسبوع الماضي / الشهر الماضي) */
   prevInvoices: Invoice[];
+  /** إخفاء شريط تقدّم الإعداد العلوي يدوياً بزر × */
+  setupBarDismissed: boolean;
   /** بحث/فلترة سجل الفواتير في المحاسبة */
   invQuery: string;
   invFilter: 'all' | 'failed';
@@ -119,6 +125,10 @@ export const state: State = {
   prodSort: 'name',
   prodFilter: 'all',
   period: 'today',
+  periodDay: '',
+  periodFrom: '',
+  periodTo: '',
+  periodExpenses: [],
   rankKey: 'qty',
   tab: 'sell',
   installPrompt: null,
@@ -136,6 +146,7 @@ export const state: State = {
   orderCart: [],
   busy: false,
   prevInvoices: [],
+  setupBarDismissed: false,
   invQuery: '',
   invFilter: 'all',
 };

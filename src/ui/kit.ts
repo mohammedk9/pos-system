@@ -89,13 +89,18 @@ export function celebrate(title: string, body: string): void {
   }
 }
 
-/** مخطط أعمدة عمودية قابل للتمرير أفقياً (أسماء/أرقام غير متداخلة) */
-export function hBarChart(items: { label: string; value: number }[], height = 120): string {
+/** مخطط أعمدة عمودية قابل للتمرير أفقياً (أسماء/أرقام غير متداخلة)
+ *  القيم المعروضة تُمرَّر جاهزة من المستدعي (مثلاً بالريال) حتى لا يُعرض هللات خام */
+export function hBarChart(
+  items: { label: string; value: number; display?: string }[],
+  height = 120,
+): string {
   const max = Math.max(1, ...items.map((i) => i.value));
   const cols = items
     .map((it) => {
       const h = Math.max(2, Math.round((it.value / max) * (height - 30)));
-      return `<div class="hb" title="${esc(it.label)}: ${it.value}"><span class="hb-v">${it.value}</span><div class="hb-bar" style="height:${h}px"></div><span class="hb-l">${esc(it.label)}</span></div>`;
+      const shown = it.display ?? String(it.value);
+      return `<div class="hb" title="${esc(it.label)}: ${esc(shown)}"><span class="hb-v">${esc(shown)}</span><div class="hb-bar" style="height:${h}px"></div><span class="hb-l">${esc(it.label)}</span></div>`;
     })
     .join('');
   return `<div class="hbwrap">${cols}</div>`;

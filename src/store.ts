@@ -322,7 +322,33 @@ export const DEFAULT_SETTINGS: Settings = {
   goals: { daily: 0, weekly: 0, monthly: 0 },
 };
 
-export const money = (h: number) => `${(h / 100).toFixed(2)} ${CUR}`;
+/** تنسيق موحّد لكل المبالغ في التقارير: ريال بفاصل آلاف وخانتين عشريتين + العملة */
+export const money = (h: number): string => {
+  const v = (Number.isFinite(h) ? h : 0) / 100;
+  const sign = v < 0 ? '-' : '';
+  const abs = Math.abs(v);
+  const grouped = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(abs);
+  return `${sign}${grouped} ${CUR}`;
+};
+/** قيمة مالية صريحة وصفية للمخططات/العناوين — نفس منطق money دون أي التباس */
+export const riyals = (h: number): string => money(h);
+
+/**
+ * صيغة مختصرة فوق أعمدة المخططات: ريال بلا خانات عشرية زائدة وفاصل آلاف،
+ * مثال: 12000 هللة ← «120 ر.س». القيمة الكاملة تبقى في تلميح المخطط عبر money().
+ */
+export const moneyShort = (h: number): string => {
+  const v = (Number.isFinite(h) ? h : 0) / 100;
+  const sign = v < 0 ? '-' : '';
+  const grouped = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: Number.isInteger(Math.abs(v)) ? 0 : 2,
+  }).format(Math.abs(v));
+  return `${sign}${grouped} ${CUR}`;
+};
 export const setCurrency = (lang: Lang) => {
   CUR = lang === 'en' ? 'SAR' : 'ر.س';
 };

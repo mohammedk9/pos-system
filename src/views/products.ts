@@ -53,7 +53,10 @@ export function viewProducts(s: State): string {
     <div class="row total"><span>${esc(t('common.total'))}</span><b>${filtered.length}</b></div>
     <div class="actions">
       <button data-exp-products>${esc(t('prod.exportCsv'))}</button>
+      <button data-imp-products>${esc(t('prod.importCsv'))}</button>
     </div>
+    <input type="file" id="products-csv" accept=".csv,text/csv" hidden>
+    <p class="hint">${esc(t('prod.importCsvHint'))}</p>
   </section>`;
 }
 

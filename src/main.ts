@@ -6,7 +6,7 @@ import { yearSales } from './reports';
 import { state } from './state';
 import { applyLang } from './render';
 import { setupInstall } from './install';
-import { guideSeen, showTour } from './guide';
+import { guideSeen, loadSetupBarDismissed, showTour } from './guide';
 import { render } from './app/helpers';
 import { bindEvents, checkDay, loadDay } from './app/events';
 import { refreshOrders, startOrdersPolling } from './app/orders-actions';
@@ -17,6 +17,7 @@ async function init(): Promise<void> {
   state.settings = await loadSettings();
   state.products = await loadProducts();
   state.acceptedOrders = await load<string[]>('orders:accepted', []);
+  state.setupBarDismissed = await loadSetupBarDismissed();
   applyLang(state.settings.lang);
   await loadDay(true);
   state.yearSales = await yearSales();

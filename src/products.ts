@@ -20,6 +20,43 @@ export function upsertProduct(list: Product[], p: Product): Product[] {
 
 export const removeProduct = (list: Product[], id: number) => list.filter((p) => p.id !== id);
 
+/**
+ * دمج منتجات مستوردة (CSV) مع القائمة الحالية دون حذف أي منتج:
+ * المطابقة بالمعرف ثم الباركود ثم الاسمين، والجدد يأخذون معرفات
+ * لا تصطدم بأي معرف موجود (حتى تبقى الفواتير القديمة مرتبطة بمنتجاتها).
+ */
+export function mergeImportedProducts(
+  list: Product[],
+  imported: Product[],
+): { list: Product[]; added: number; updated: number } {
+  const next = [...list];
+  const nameKey = (p: Product) => `${p.nameAr.trim().toLowerCase()}|${p.nameEn.trim().toLowerCase()}`;
+  let maxId = next.reduce((m, p) => Math.max(m, p.id || 0), 0);
+  const freshId = (): number => {
+    let id = Date.now();
+    const used = new Set(next.map((x) => x.id));
+    while (used.has(id)) id++;
+    maxId = Math.max(maxId, id);
+    return id;
+  };
+  let added = 0;
+  let updated = 0;
+  for (const inc of imported) {
+    let i = inc.id > 0 ? next.findIndex((x) => x.id === inc.id) : -1;
+    if (i === -1 && inc.barcode.trim()) i = next.findIndex((x) => x.barcode.trim() === inc.barcode.trim());
+    if (i === -1) i = next.findIndex((x) => nameKey(x) === nameKey(inc));
+    if (i >= 0) {
+      next[i] = { ...inc, id: next[i].id };
+      updated++;
+    } else {
+      const id = inc.id > 0 && !next.some((x) => x.id === inc.id) ? inc.id : freshId();
+      next.push({ ...inc, id });
+      added++;
+    }
+  }
+  return { list: next, added, updated };
+}
+
 /** المنتجات الظاهرة في البيع فقط */
 export const visibleProducts = (list: Product[]) => list.filter((p) => p.active);
 

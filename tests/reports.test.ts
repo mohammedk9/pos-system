@@ -15,6 +15,7 @@ const inv = (lines: ReturnType<typeof line>[], pay: 'cash' | 'card' = 'cash'): I
   const sum = lines.reduce((s, l) => s + l.qty * l.price, 0);
   return {
     no: 'INV-000001',
+    uuid: '11111111-1111-4111-8111-111111111111',
     ts: new Date().toISOString(),
     lines,
     pay,
@@ -82,9 +83,9 @@ describe('rank / worst / idle', () => {
 
   it('idle lists active products with zero sales', () => {
     const products: Product[] = [
-      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: '', barcode: '', active: true },
-      { id: 9, nameAr: 'ماتشا', nameEn: 'Matcha', price: 1700, cost: 800, category: '', barcode: '', active: true },
-      { id: 10, nameAr: 'مؤرشف', nameEn: '', price: 500, cost: 100, category: '', barcode: '', active: false },
+      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: '', barcode: '', active: true, stock: 0 },
+      { id: 9, nameAr: 'ماتشا', nameEn: 'Matcha', price: 1700, cost: 800, category: '', barcode: '', active: true, stock: 0 },
+      { id: 10, nameAr: 'مؤرشف', nameEn: '', price: 500, cost: 100, category: '', barcode: '', active: false, stock: 0 },
     ];
     const idle = idleProducts(products, invoices);
     expect(idle.map((p) => p.id)).toEqual([9]);

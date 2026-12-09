@@ -9,7 +9,7 @@ vi.mock('@capacitor/preferences', () => ({
   },
 }));
 
-import type { IntegrationConfig } from '../src/store';
+import type { IntegrationConfig, Invoice } from '../src/store';
 
 const disabled: IntegrationConfig = {
   enabled: false, url: '', anonKey: '', email: '', password: '', pollSeconds: 7, createOnInvoice: false, receiveOrders: true, autoPrint: false, printCashierCopy: true,
@@ -50,6 +50,31 @@ describe('waiting-app integration', () => {
     expect(isAccepted([], 'A1')).toBe(false);
     expect(isAccepted(['A1'], 'A1')).toBe(true);
     expect(isAccepted(['A1'], 'A2')).toBe(false);
+  });
+
+  it('extracts the short serial and business date from a full invoice number', async () => {
+    const { invoiceSerial, invoiceBusinessDate } = await import('../src/counter');
+    expect(invoiceSerial('INV-20261209-000009')).toBe('9');
+    expect(invoiceSerial('INV-20261209-000010')).toBe('10');
+    expect(invoiceBusinessDate('INV-20261209-000009', '2026-12-10T00:00:00Z')).toBe('2026-12-09');
+    expect(invoiceBusinessDate('INV-1', '2026-12-09T10:00:00')).toBe('2026-12-09');
+  });
+
+  it('queues an internal invoice order with the full hidden number (disabled)', async () => {
+    const { createOrderForInvoice } = await import('../src/integrations/orders');
+    const inv: Invoice = {
+      no: 'INV-20261209-000009', uuid: 'u-9', ts: '2026-12-09T10:00:00',
+      lines: [{ id: 1, nameAr: 'قهوة', nameEn: 'Coffee', qty: 2, price: 1000, cost: 0 }],
+      pay: 'cash', total: 2000, net: 2000, vat: 0, cost: 0, mode: 'none',
+    };
+    await createOrderForInvoice(disabled, inv);
+    expect(inv.supabaseNumber).toBe('INV-20261209-000009');
+    const ops = JSON.parse(mem.get('orders:outbox')!) as Array<Record<string, unknown>>;
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({
+      kind: 'internal-create', number: '9',
+      invoiceNumber: 'INV-20261209-000009', businessDate: '2026-12-09', status: 'preparing',
+    });
   });
 
   it('queues status change offline without sending (disabled)', async () => {

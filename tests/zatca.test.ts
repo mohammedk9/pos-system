@@ -249,7 +249,7 @@ describe('reportInvoice transport', () => {
     const r = await reportInvoice(signed, z);
     expect(r.ok).toBe(true);
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(ZATCA_ENDPOINTS.sandbox);
     expect(init.method).toBe('POST');
     const h = init.headers as Record<string, string>;
@@ -343,7 +343,7 @@ describe('probeGateway', () => {
     const fetchMock = vi.fn(async () => new Response('x', { status: 400 }));
     vi.stubGlobal('fetch', fetchMock);
     await probeGateway({ ...z, csid: '', csidSecret: '' });
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const h = init.headers as Record<string, string>;
     expect(h['Accept-Version']).toBe('V2');
     expect(h.Authorization).toBeUndefined();

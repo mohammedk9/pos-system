@@ -74,6 +74,6 @@ export function viewOrders(s: State): string {
       <button class="ghost" data-orders-refresh>${esc(t('orders.refresh'))}</button>
     </div>
     ${s.ordersError ? `<p class="warn">${esc(s.ordersError)}</p>` : ''}
-    ${list}
+    <div class="orders-scroll" id="orders-scroll">${list}</div>
   </section>`;
 }

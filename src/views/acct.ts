@@ -1,27 +1,33 @@
 import { State } from '../state';
-import { money } from '../store';
+import { money, moneyShort } from '../store';
 import { t } from '../i18n';
 import { esc, hBarChart, emptyState } from '../ui/kit';
 import { rank, totals, worst, idleProducts, hourly, byWeekday, dailyBreakdown, inventory, periodDelta, goalStats, priceUpCandidates, stockTurnover } from '../reports';
 
 export function viewAcct(s: State): string {
   const src = s.period === 'today' ? s.invoices : s.periodInvoices;
-  const T = totals(src, s.period === 'today' ? s.expenses : []);
+  const periodExpenses = s.period === 'today' ? s.expenses : s.periodExpenses;
+  const T = totals(src, periodExpenses);
   const top = rank(src, s.rankKey);
   const low = worst(src, 5);
   const idle = idleProducts(s.products, src);
   const y = s.yearSales;
   const pct = (y / 37500000) * 100;
 
-  // تحليلات المبيعات (ساعات/أيام) — مخطط واضح قابل للتمرير
+  // تحليلات المبيعات (ساعات/أيام) — كل القيم تُعرض بالريال عبر money() لا بالهللات الخام
   const lang = s.settings.lang;
   const hours = hourly(src);
   const week = byWeekday(src);
   const dayNames = lang === 'en' ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-  const hourChart = hBarChart(hours.map((h) => ({ label: `${String(h.key).padStart(2, '0')}`, value: h.sales })));
-  const weekChart = hBarChart(week.map((d) => ({ label: dayNames[d.key], value: d.sales })));
+  const sar = (h: number) => money(h);
+  const sarShort = (h: number) => moneyShort(h);
+  const hourChart = hBarChart(hours.map((h) => ({ label: `${String(h.key).padStart(2, '0')}`, value: h.sales, display: sarShort(h.sales) })));
+  const weekChart = hBarChart(week.map((d) => ({ label: dayNames[d.key], value: d.sales, display: sarShort(d.sales) })));
   const peak = [...hours].sort((a, b) => b.sales - a.sales).slice(0, 3).filter((h) => h.sales > 0);
-  const peakText = peak.length ? peak.map((h) => `${String(h.key).padStart(2, '0')}:00`).join(lang === 'en' ? ', ' : '، ') : '—';
+  const peakHour = peak[0];
+  const peakText = peakHour
+    ? `${String(peakHour.key).padStart(2, '0')}:00 — ${sar(peakHour.sales)} (${peakHour.count})`
+    : '—';
 
   // ===== التحليل الشهري =====
   const monthInvoices = s.monthInvoices;
@@ -45,7 +51,7 @@ export function viewAcct(s: State): string {
       return { day: d, net: r?.net ?? 0, count: r?.count ?? 0, sales: r?.sales ?? 0 };
     });
   }
-  const monthChart = hBarChart(monthDays.map((d) => ({ label: String(d.day), value: d.net })));
+  const monthChart = hBarChart(monthDays.map((d) => ({ label: String(d.day), value: d.net, display: sarShort(d.net) })));
   const monthGrid = monthDays
     .map(
       (d) => `<div class="daycard ${d.count ? 'has' : ''}"><span class="d">${d.day}</span><b>${money(d.net)}</b><i>${d.count}</i></div>`,
@@ -62,9 +68,12 @@ export function viewAcct(s: State): string {
   const row = (label: string, value: string, cls = '') =>
     `<div class="row ${cls}"><span>${esc(label)}</span><b>${value}</b></div>`;
 
+  const pctText = (v: number): string => `${Math.abs(v).toFixed(1)}%`;
+  const signedPct = (v: number): string => `${v >= 0 ? '▲' : '▼'} ${pctText(v)}`;
+
   const kpi = (label: string, value: string, cls = '', delta?: number): string =>
     `<div class="kpi ${cls}"><span class="k">${esc(label)}</span><b>${value}</b>${
-      delta === undefined ? '' : `<span class="kpi-d ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span>`
+      delta === undefined ? '' : `<span class="kpi-d ${delta >= 0 ? 'up' : 'down'}">${signedPct(delta)}</span>`
     }</div>`;
 
   const pnm = (p: { nameAr: string; nameEn: string }): string =>
@@ -118,18 +127,58 @@ export function viewAcct(s: State): string {
         : '';
 
   const periodLabel: string =
-    s.period === 'today' ? t('common.today') : s.period === 'week' ? t('common.week') : t('common.month');
+    s.period === 'today'
+      ? t('common.today')
+      : s.period === 'yesterday'
+        ? t('rep.yesterday')
+        : s.period === 'week'
+          ? t('common.week')
+          : s.period === 'month'
+            ? t('common.month')
+            : s.period === 'day'
+              ? `${t('rep.specificDay')}: ${s.periodDay || s.day}`
+              : `${t('rep.customRange')}: ${s.periodFrom} ← ${s.periodTo}`;
   const periodSub = s.period === 'today' ? '' : ` · ${src.length} ${t('acct.count')}`;
+  const periodChip = (key: string, label: string) =>
+    `<button class="chip ${s.period === key ? 'on' : ''}" data-period="${key}">${esc(label)}</button>`;
+  const periodControls = `
+      <div class="period-controls">
+        <div class="chips period-quick">
+          ${periodChip('today', t('common.today'))}
+          ${periodChip('yesterday', t('rep.yesterday'))}
+          ${periodChip('week', t('rep.last7'))}
+          ${periodChip('month', t('rep.last30'))}
+          ${periodChip('day', t('rep.specificDay'))}
+          ${periodChip('custom', t('rep.customRange'))}
+        </div>
+        ${
+          s.period === 'day'
+            ? `<div class="period-picker">
+                <button class="ghost" data-period-prev aria-label="${esc(t('rep.prevDay'))}">‹</button>
+                <input type="date" id="period-day" value="${esc(s.periodDay || s.day)}" max="${esc(s.day)}">
+                <button class="ghost" data-period-next ${s.periodDay === s.day ? 'disabled' : ''} aria-label="${esc(t('rep.nextDay'))}">›</button>
+              </div>`
+            : ''
+        }
+        ${
+          s.period === 'custom'
+            ? `<div class="period-range">
+                <label>${esc(t('rep.fromDate'))}<input type="date" id="period-from" value="${esc(s.periodFrom)}" max="${esc(s.periodTo || s.day)}"></label>
+                <label>${esc(t('rep.toDate'))}<input type="date" id="period-to" value="${esc(s.periodTo)}" min="${esc(s.periodFrom)}" max="${esc(s.day)}"></label>
+              </div>`
+            : ''
+        }
+      </div>`;
   const PT = totals(s.prevInvoices, []);
   const delta = periodDelta(T, PT);
   const deltaTag = (v: number) =>
-    `<span class="${v >= 0 ? 'delta-up' : 'delta-down'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v)}%</span>`;
+    `<span class="${v >= 0 ? 'delta-up' : 'delta-down'}">${signedPct(v)}</span>`;
   const compareLine =
     s.prevInvoices.length || T.count
       ? `<p class="muted">${esc(t('rep.vsPrev'))}: ${esc(t('rep.kpiSales'))} ${deltaTag(delta.sales)} · ${esc(t('rep.kpiCount'))} ${deltaTag(delta.count)}</p>`
       : '';
   const expensesNote =
-    s.period === 'today' ? '' : `<p class="muted">${esc(s.settings.lang === 'en' ? 'Expenses shown for today only.' : 'المصروفات معروضة لليوم فقط.')}</p>`;
+    s.period === 'today' ? '' : `<p class="muted">${esc(t('rep.expensesInPeriod'))}</p>`;
 
   // ===== سجل الفواتير (بحث + فلترة + إعادة إرسال) =====
   const q = s.invQuery.trim().toLowerCase();
@@ -175,22 +224,23 @@ export function viewAcct(s: State): string {
 
   return `<div class="report">
     <section class="panel report-hero">
-      ${goalsBar(t('goals.daily'), gs.daily)}${goalsBar(t('goals.weekly'), gs.weekly)}${goalsBar(t('goals.monthly'), gs.monthly)}
-      <div class="actions"><button data-goals>${esc(t('goals.edit'))}</button></div>
       <div class="section-head">
         <h2>${esc(t('rep.daily'))} <span class="badge soft mono">${esc(s.day)}</span></h2>
         <span class="muted">${esc(periodLabel + periodSub)}</span>
       </div>
+      ${periodControls}
+      ${goalsBar(t('goals.daily'), gs.daily)}${goalsBar(t('goals.weekly'), gs.weekly)}${goalsBar(t('goals.monthly'), gs.monthly)}
       <div class="kpi-grid">
         ${kpi(t('rep.kpiSales'), money(T.sales), 'accent', delta.sales)}
         ${kpi(t('rep.kpiCount'), String(T.count), '', delta.count)}
         ${kpi(t('rep.kpiAvg'), money(T.avg), '', delta.avg)}
         ${kpi(t('rep.kpiNet'), money(T.profit), T.profit < 0 ? 'neg' : 'ok', PT.count ? undefined : undefined)}
       </div>
-      <p class="muted vs-line">${esc(t('rep.vsPrev'))} · ${esc(s.period === 'today' ? t('rep.vsYesterday') : periodLabel)}: ${esc(t('rep.kpiSales'))} ${deltaTag(delta.sales)} · ${esc(t('rep.kpiCount'))} ${deltaTag(delta.count)}</p>
+      <p class="muted">${esc(t('rep.amountsNote'))}</p>
       <div class="kpi-grid sub">
         ${row(t('acct.cash'), money(T.cash))}
         ${row(t('acct.card'), money(T.card))}
+        ${peakHour ? row(`${t('analytics.peak')}`, `${String(peakHour.key).padStart(2, '0')}:00 — ${sar(peakHour.sales)} (${t('acct.count')}: ${peakHour.count})`) : ''}
         ${T.vat > 0 ? row(t('acct.vat'), money(T.vat)) : ''}
         ${row(t('acct.cogs'), money(T.cogs))}
         ${row(t('acct.gross'), money(T.gross), 'total')}
@@ -214,14 +264,10 @@ export function viewAcct(s: State): string {
     </section>
 
     <section class="panel">
-      <div class="section-head"><h2>${esc(t('rep.salesSection'))}</h2><span class="badge soft">${esc(periodLabel)}</span></div>
-      <div class="section-head"><h2>${esc(t('acct.top'))}</h2></div>
+      <div class="section-head"><h2>${esc(t('rep.salesSection'))} · ${esc(t('acct.top'))}</h2><span class="badge soft">${esc(periodLabel)}</span></div>
       <div class="chips">
         <button class="chip ${s.rankKey === 'qty' ? 'on' : ''}" data-rank="qty">${esc(t('acct.qtySold'))}</button>
         <button class="chip ${s.rankKey === 'profit' ? 'on' : ''}" data-rank="profit">${esc(t('acct.profit'))}</button>
-        <button class="chip ${s.period === 'today' ? 'on' : ''}" data-period="today">${esc(t('common.today'))}</button>
-        <button class="chip ${s.period === 'week' ? 'on' : ''}" data-period="week">${esc(t('common.week'))}</button>
-        <button class="chip ${s.period === 'month' ? 'on' : ''}" data-period="month">${esc(t('common.month'))}</button>
       </div>
       ${topRows || emptyState('📊', t('acct.topEmpty'))}
     </section>

@@ -4,6 +4,7 @@
 // - outbox محلي لإرسال تغييرات الحالة/الإنشاء عند عودة الشبكة (idempotent).
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { load, save, uuid, type IntegrationConfig, type Invoice } from '../store';
+import { invoiceBusinessDate, invoiceSerial } from '../counter';
 
 export type OrderStatus = 'preparing' | 'ready' | 'cancelled' | 'delivered';
 
@@ -27,8 +28,10 @@ const OUTBOX_KEY = 'orders:outbox';
 
 interface Op {
   id: string;
-  kind: 'status' | 'create';
+  kind: 'status' | 'create' | 'internal-create' | 'internal-status';
   number: string;
+  invoiceNumber?: string;
+  businessDate?: string;
   status?: OrderStatus;
   customerName?: string;
   itemName?: string;
@@ -153,17 +156,34 @@ export async function setStatus(cfg: IntegrationConfig, number: string, status: 
   await flush(cfg);
 }
 
-/** إنشاء طلب من الفاتورة (اختياري) — يُوضع في الطابور ثم يُرسَل. */
-export async function createOrderForInvoice(cfg: IntegrationConfig, inv: Invoice, customerName: string): Promise<void> {
-  const qty = Math.min(20, Math.max(1, inv.lines.reduce((s, l) => s + l.qty, 0) || 1));
-  const itemName = inv.lines[0]?.nameAr || inv.lines[0]?.nameEn || 'فاتورة';
+/** إنشاء طلب داخلي من فاتورة الكاشير — الرقم الكامل مخفيّ في Supabase، والعميل يبحث بالرقم القصير الظاهر على الفاتورة. */
+export async function createOrderForInvoice(cfg: IntegrationConfig, inv: Invoice): Promise<void> {
+  inv.supabaseNumber = inv.no;
   await enqueue({
     id: uuid(),
-    kind: 'create',
-    number: inv.no,
-    customerName: customerName || 'كاشير',
-    itemName,
-    quantity: qty,
+    kind: 'internal-create',
+    number: invoiceSerial(inv.no),
+    invoiceNumber: inv.no,
+    businessDate: invoiceBusinessDate(inv.no, inv.ts),
+    status: 'preparing',
+    created: new Date().toISOString(),
+  });
+  await flush(cfg);
+}
+
+/** تغيير حالة طلب داخلي بالرقم الكامل المخفيّ (لتحديث حالة فاتورة كاشير محددة بيومها). */
+export async function setInternalOrderStatus(
+  cfg: IntegrationConfig,
+  invoiceNumber: string,
+  status: OrderStatus,
+): Promise<void> {
+  await enqueue({
+    id: uuid(),
+    kind: 'internal-status',
+    number: invoiceSerial(invoiceNumber),
+    invoiceNumber,
+    businessDate: invoiceBusinessDate(invoiceNumber),
+    status,
     created: new Date().toISOString(),
   });
   await flush(cfg);
@@ -194,9 +214,21 @@ export async function flush(cfg: IntegrationConfig): Promise<void> {
   const remaining: Op[] = [];
   for (const op of ops) {
     try {
-      if (op.kind === 'status' && op.status) {
-        const { error } = await db.rpc('admin_set_external_status', { p_number: op.number, p_status: op.status });
+      if (op.kind === 'internal-create' || op.kind === 'internal-status') {
+        const { data, error } = await db.rpc('pos_upsert_internal_order', {
+          p_invoice_number: op.invoiceNumber ?? op.number,
+          p_number: op.number,
+          p_business_date: op.businessDate ?? null,
+          p_status: op.status ?? 'preparing',
+        });
         if (error) throw error;
+        const r = data as { ok?: boolean; reason?: string } | null;
+        if (!r?.ok) throw new Error(r?.reason ?? 'internal-order-failed');
+      } else if (op.kind === 'status' && op.status) {
+        const { data, error } = await db.rpc('admin_set_external_status', { p_number: op.number, p_status: op.status });
+        if (error) throw error;
+        const r = data as { ok?: boolean; reason?: string } | null;
+        if (!r?.ok) throw new Error(r?.reason ?? 'external-order-failed');
       } else if (op.kind === 'create') {
         const { error } = await db.from('external_orders').insert({
           number: op.number,

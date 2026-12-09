@@ -56,6 +56,16 @@ describe('encrypted secrets store', () => {
     expect(clean.integration.password).toBe('');
   });
 
+  it('ignores unknown backup keys and never wipes products with an empty list', async () => {
+    document.body.innerHTML = '<div id="toast"></div>';
+    mem.set('products', JSON.stringify([{ id: 7, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: '', barcode: '', active: true, stock: 0 }]));
+    const { doImport } = await import('../src/files');
+    const bad = new File([JSON.stringify({ products: [], 'evil:key': 1, 'secrets:v1:data': 'x' })], 'b.json', { type: 'application/json' });
+    await doImport(bad);
+    expect(mem.get('products')).toContain('لاتيه');
+    expect(mem.has('evil:key')).toBe(false);
+  });
+
   it('migrates legacy plaintext secrets from cfg into the encrypted store', async () => {
     const legacy = {
       ...DEFAULT_SETTINGS,

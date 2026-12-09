@@ -61,6 +61,85 @@ export function exportProductsCsv(products: Product[]): void {
   download('products.csv', toCsv(rows));
 }
 
+/* ================= استيراد منتجات CSV ================= */
+
+/** محلل CSV كامل: BOM + حقول مقتبسة + فواصل/اقتباسات داخل الحقول */
+export function parseCsv(text: string): string[][] {
+  const src = text.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      rows.push(row); row = [];
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}
+
+const PRODUCT_HEADERS: Record<string, string> = {
+  'المعرف': 'id', id: 'id',
+  'الاسم (عربي)': 'nameAr', 'الاسم': 'nameAr', namear: 'nameAr',
+  'الاسم (إنجليزي)': 'nameEn', nameen: 'nameEn',
+  'السعر': 'price', price: 'price',
+  'التكلفة': 'cost', cost: 'cost',
+  'القسم': 'category', category: 'category',
+  'الباركود': 'barcode', barcode: 'barcode',
+  'المخزون': 'stock', stock: 'stock',
+  'مفعّل': 'active', 'مفعل': 'active', active: 'active',
+};
+
+function riyalsToHalalas(v: string): number {
+  const n = parseFloat(String(v ?? '').trim().replace(',', '.'));
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+/** تحويل صفوف CSV إلى منتجات (المبالغ بالريال في الملف ← هللات داخلياً) */
+export function csvRowsToProducts(rows: string[][]): Product[] {
+  if (!rows.length) return [];
+  const keys = rows[0].map((h) => {
+    const t = String(h).trim();
+    return PRODUCT_HEADERS[t] ?? PRODUCT_HEADERS[t.toLowerCase()] ?? '';
+  });
+  const hasHeader = keys.some(Boolean);
+  const fixed = ['id', 'nameAr', 'nameEn', 'price', 'cost', 'category', 'barcode', 'stock', 'active'];
+  const val = (r: string[], k: string): string =>
+    (hasHeader ? (r[keys.indexOf(k)] ?? '') : (r[fixed.indexOf(k)] ?? ''));
+  const out: Product[] = [];
+  for (const r of hasHeader ? rows.slice(1) : rows) {
+    const nameAr = String(val(r, 'nameAr')).trim();
+    const nameEn = String(val(r, 'nameEn')).trim();
+    const price = riyalsToHalalas(String(val(r, 'price')));
+    if ((!nameAr && !nameEn) || price <= 0) continue;
+    const idRaw = parseInt(String(val(r, 'id')).trim(), 10);
+    const act = String(val(r, 'active')).trim().toLowerCase();
+    out.push({
+      id: Number.isFinite(idRaw) && idRaw > 0 ? idRaw : 0,
+      nameAr: nameAr || nameEn,
+      nameEn,
+      price,
+      cost: Math.max(0, riyalsToHalalas(String(val(r, 'cost')))),
+      category: String(val(r, 'category')).trim(),
+      barcode: String(val(r, 'barcode')).trim(),
+      stock: Math.max(0, parseInt(String(val(r, 'stock')).trim().replace(',', '.'), 10) || 0),
+      active: !['لا', 'no', 'false', '0'].includes(act),
+    });
+  }
+  return out;
+}
+
 /** نص ملخص اليوم/الفترة القابل للمشاركة (واتساب/نسخ) */
 export function daySummaryText(
   label: string,

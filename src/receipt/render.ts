@@ -23,6 +23,7 @@ import { loadRiyal } from './riyal';
 import QRCode from 'qrcode';
 import type { Invoice, ZatcaConfig } from '../store';
 import { zatcaQr, zatcaQrPhase2 } from '../zatca/qr';
+import { invoiceSerial } from '../counter';
 
 export interface ReceiptCopy {
   storeName: string;
@@ -117,12 +118,9 @@ function stampStr(ts: string | Date): string {
   return `${date} ${p(h)}:${p(d.getMinutes())} ${ampm}`;
 }
 
-/** رقم الطلب = الرقم التسلسلي في نهاية رقم الفاتورة (بلا أصفار بادئة) */
+/** رقم الطلب المعروض للعميل = التسلسلي القصير في نهاية رقم الفاتورة */
 function orderNoOf(inv: Invoice): string {
-  const m = inv.no.match(/(\d+)\s*$/);
-  if (!m) return inv.no;
-  const n = parseInt(m[1], 10);
-  return Number.isFinite(n) ? String(n) : m[1];
+  return invoiceSerial(inv.no) || inv.no;
 }
 
 /** منسّق المبلغ (رقم فقط) — رمز الريال يُ رسم كصورة بجانبه */

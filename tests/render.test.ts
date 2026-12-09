@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { pairAmount, makePen, W, PAD, type Pen } from '../src/receipt/canvas';
 
 const mem = new Map<string, string>();
 vi.mock('@capacitor/preferences', () => ({
@@ -20,6 +21,34 @@ beforeEach(() => {
 });
 
 describe('render fingerprint', () => {
+  it('draws the riyal emblem to the left of the amount in RTL receipts', () => {
+    const fills: Array<{ text: string; x: number }> = [];
+    const draws: Array<{ x: number; w: number }> = [];
+    const ctx = {
+      font: '',
+      fillStyle: '',
+      textAlign: 'start',
+      textBaseline: 'alphabetic',
+      direction: 'rtl',
+      fillText: (text: string, x: number) => fills.push({ text, x }),
+      drawImage: (_img: unknown, x: number, _y: number, w: number) => draws.push({ x, w }),
+      measureText: (t: string) => ({ width: t.length * 14 }),
+    } as unknown as CanvasRenderingContext2D;
+    const img = { width: 1124, height: 1256 } as HTMLImageElement;
+    const pen: Pen = { ...makePen(ctx, true, 1), riyal: img };
+
+    pairAmount(pen, 'لاتيه', '120.00', 26, true);
+
+    expect(draws).toHaveLength(1);
+    const emblem = draws[0];
+    const amount = fills.find((f) => f.text === '120.00');
+    expect(amount).toBeTruthy();
+    // الشعار عند الهامش الأيسر والرقم يبدأ بعده — لا يمين الرقم ولا خارج الورقة
+    expect(emblem.x).toBe(PAD);
+    expect(amount!.x).toBeGreaterThanOrEqual(emblem.x + emblem.w);
+    expect(amount!.x + 6 * 14).toBeLessThan(W - PAD);
+  });
+
   it('skips DOM replacement when output is unchanged (polling does not steal focus)', async () => {
     const { state } = await import('../src/state');
     const { render, forceRender } = await import('../src/render');

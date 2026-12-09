@@ -20,6 +20,22 @@ export async function nextNo(prefix: string, digits: number, day = today()): Pro
   return formatNo(prefix, digits, n, day);
 }
 
+/** الرقم التسلسلي القصير في نهاية رقم فاتورة الكاشير (بلا أصفار بادئة) */
+export function invoiceSerial(no: string): string {
+  const m = no.trim().match(/(\d+)\s*$/);
+  if (!m) return '';
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) ? String(n) : m[1].replace(/^0+(?=\d)/, '');
+}
+
+/** تاريخ الفاتورة المستخرج من رقمها الكامل بصيغة YYYY-MM-DD، أو يوم الفاتورة عند غيابه */
+export function invoiceBusinessDate(no: string, ts?: string): string {
+  const m = no.trim().match(/-(\d{4})(\d{2})(\d{2})-\d+\s*$/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const d = ts ? new Date(ts) : new Date();
+  return Number.isFinite(d.getTime()) ? dayKey(d) : today();
+}
+
 /** هل تغيّر اليوم منذ آخر فحص؟ (يُستخدم لإعادة التحميل عند منتصف الليل) */
 export function isNewDay(lastDay: string): boolean {
   return lastDay !== today();

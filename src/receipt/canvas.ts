@@ -94,7 +94,7 @@ export function pairBi(pen: Pen, rightTop: string, rightBottom: string, left: st
   pen.y += totalH + Math.round(6 * pen.scale);
 }
 
-/** صف: نص يمين + مبلغ يسار (رقم) مع رمز الريال السعودي مرسوماً بجانبه. */
+/** صف: نص يمين + مبلغ يسار (رقم) مع رمز الريال السعودي مرسوماً يسار الرقم. */
 export function pairAmount(pen: Pen, right: string, amountText: string, size = 24, bold = false): void {
   const { ctx } = pen;
   const fs = px(size, pen.scale);
@@ -111,16 +111,26 @@ export function pairAmount(pen: Pen, right: string, amountText: string, size = 2
   ctx.textAlign = pen.rtl ? 'left' : 'right';
   ctx.direction = 'ltr';
   const lx = pen.rtl ? PAD : W - PAD;
-  ctx.fillText(amountText, lx, pen.y);
   const w = ctx.measureText(amountText).width;
 
-  // رمز الريال بجانب الرقم
-  const img = pen.riyal;
-  if (img && img.width > 0) {
+  // رمز الريال يسار الرقم دائماً:
+  // - RTL: المبلغ مُرسى لليسار عند الهامش، فيُرسَّم الشعار عند الهامش
+  //   ثم يُزاح الرقم يمينًا بمقدار عرضه حتى لا يخرج الشعار عن الورقة.
+  // - LTR: المبلغ مُرسى لليمين، والشعار قبله (يساره) كما كان.
+  const img = pen.riyal && pen.riyal.width > 0 ? pen.riyal : null;
+  if (img) {
     const gh = Math.round(fs * 0.92);
     const gw = Math.round(gh * (img.width / img.height));
-    const gx = pen.rtl ? lx + w + 3 : lx - w - gw - 3;
-    ctx.drawImage(img, gx, pen.y + Math.round((fs - gh) / 2), gw, gh);
+    const gy = pen.y + Math.round((fs - gh) / 2);
+    if (pen.rtl) {
+      ctx.drawImage(img, lx, gy, gw, gh);
+      ctx.fillText(amountText, lx + gw + 3, pen.y);
+    } else {
+      ctx.fillText(amountText, lx, pen.y);
+      ctx.drawImage(img, lx - w - gw - 3, gy, gw, gh);
+    }
+  } else {
+    ctx.fillText(amountText, lx, pen.y);
   }
   pen.y += Math.round(fs * 1.5);
 }

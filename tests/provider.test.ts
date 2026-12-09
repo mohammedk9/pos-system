@@ -158,8 +158,9 @@ describe('chat()', () => {
       { role: 'user', content: 'u' },
     ]);
     expect(res.text).toBe('مرحباً');
-    const init = fetchMock.mock.calls[0][1] as RequestInit;
-    const url = String(fetchMock.mock.calls[0][0]);
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const init = call[1];
+    const url = String(call[0]);
     expect(url).toBe('https://api.anthropic.com/v1/messages');
     expect((init.headers as Record<string, string>)['anthropic-dangerous-direct-browser-access']).toBe('true');
     expect((init.headers as Record<string, string>)['x-api-key']).toBe('sk-ant-x');

@@ -195,6 +195,39 @@ export function shiftDay(day: string, deltaDays: number): string {
   return dayKey(d);
 }
 
+/** تحميل فواتير ومصروفات نطاق تواريخ شامل (YYYY-MM-DD ← YYYY-MM-DD) */
+export async function invoicesBetween(
+  fromDay: string,
+  toDay: string,
+): Promise<{ invoices: Invoice[]; expenses: Expense[] }> {
+  const invoices: Invoice[] = [];
+  const expenses: Expense[] = [];
+  if (!fromDay || !toDay || fromDay > toDay) return { invoices, expenses };
+  let cursor = fromDay;
+  let guard = 0;
+  while (cursor <= toDay && guard++ < 366) {
+    invoices.push(...(await loadInvoices(cursor)));
+    expenses.push(...(await loadExpenses(cursor)));
+    cursor = shiftDay(cursor, 1);
+  }
+  return { invoices, expenses };
+}
+
+/** عدد الأيام شامل الطرفين بين تاريخين بصيغة YYYY-MM-DD */
+export function daysInclusive(fromDay: string, toDay: string): number {
+  const a = new Date(`${fromDay}T12:00:00`).getTime();
+  const b = new Date(`${toDay}T12:00:00`).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 864e5) + 1);
+}
+
+/** نطاق المقارنة السابق بنفس طول النطاق الحالي (لأزرار الفترة) */
+export function previousRange(fromDay: string, toDay: string): { from: string; to: string } {
+  const len = daysInclusive(fromDay, toDay);
+  const prevTo = shiftDay(fromDay, -1);
+  return { from: shiftDay(prevTo, -(len - 1)), to: prevTo };
+}
+
 /** تحميل فواتير نطاق أيام متتالية ينتهي بـ `endDay` (شامل) */
 export async function invoicesRange(endDay: string, days: number): Promise<Invoice[]> {
   const out: Invoice[] = [];

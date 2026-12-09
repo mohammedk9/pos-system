@@ -5,10 +5,22 @@ import { state } from './state';
 import type { State } from './state';
 
 const SEEN_KEY = 'guide:seen';
+const SETUP_DISMISSED_KEY = 'guide:setup-dismissed';
 
 /** هل عُرضت الجولة من قبل؟ */
 export async function guideSeen(): Promise<boolean> {
   return (await load<boolean>(SEEN_KEY, false)) === true;
+}
+
+/** تحميل حالة إخفاء شريط تقدّم الإعداد المحفوظة على الجهاز */
+export async function loadSetupBarDismissed(): Promise<boolean> {
+  return (await load<boolean>(SETUP_DISMISSED_KEY, false)) === true;
+}
+
+/** حفظ إخفاء شريط تقدّم الإعداد على الجهاز */
+export async function dismissSetupBar(): Promise<void> {
+  state.setupBarDismissed = true;
+  await save(SETUP_DISMISSED_KEY, true);
 }
 
 /** نسبة اكتمال الإعداد الأساسي (أصناف ← طابعة ← QR ← ZATCA) */
@@ -23,12 +35,19 @@ export function setupProgress(s: State): { pct: number; steps: { key: string; do
   return { pct: Math.round((done / steps.length) * 100), steps };
 }
 
-/** شريط تقدّم الإعداد (يظهر في صفحة البيع حتى اكتماله) */
+/** شريط تقدّم الإعداد (يظهر في صفحة البيع حتى اكتماله أو إغلاقه بزر ×) */
 export function setupBar(s: State): string {
+  if (s.setupBarDismissed) return '';
   const { pct, steps } = setupProgress(s);
   if (pct >= 100) return '';
   return `<div class="setupbar">
-    <div class="row"><span>${esc(t('guide.setupTitle'))} — ${pct}%</span><button class="ghost" data-help>${esc(t('guide.help'))}</button></div>
+    <div class="row setupbar-head">
+      <span>${esc(t('guide.setupTitle'))} — ${pct}%</span>
+      <span class="setupbar-actions">
+        <button class="ghost" data-help>${esc(t('guide.help'))}</button>
+        <button class="ghost setup-close" data-setup-dismiss aria-label="${esc(t('guide.dismissSetup'))}" title="${esc(t('guide.dismissSetup'))}">×</button>
+      </span>
+    </div>
     <div class="track"><div class="fill" style="width:${pct}%"></div></div>
     <p class="muted">${esc(steps.filter((x) => !x.done).map((x) => t(x.key)).join(' · '))}</p>
   </div>`;

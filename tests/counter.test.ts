@@ -11,7 +11,7 @@ vi.mock('@capacitor/preferences', () => ({
 }));
 
 import { dayKey } from '../src/store';
-import { nextNo, resetCounter, isNewDay, formatNo } from '../src/counter';
+import { nextNo, resetCounter, isNewDay, formatNo, invoiceSerial, invoiceBusinessDate } from '../src/counter';
 
 describe('daily invoice counter', () => {
   beforeEach(() => mem.clear());
@@ -50,6 +50,14 @@ describe('daily invoice counter', () => {
   it('isNewDay detects a date change', () => {
     expect(isNewDay('2000-01-01')).toBe(true);
     expect(isNewDay(dayKey())).toBe(false);
+  });
+
+  it('extracts the customer-facing serial and full-number date', () => {
+    expect(invoiceSerial('INV-20261209-000009')).toBe('9');
+    expect(invoiceSerial('INV-20261209-000010')).toBe('10');
+    expect(invoiceSerial('ABC')).toBe('');
+    expect(invoiceBusinessDate('INV-20261209-000009', '2026-12-10T00:00:00Z')).toBe('2026-12-09');
+    expect(invoiceBusinessDate('INV-1', '2026-12-09T10:00:00')).toBe('2026-12-09');
   });
 
   it('honours custom digit count', async () => {

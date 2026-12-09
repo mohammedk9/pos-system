@@ -22,7 +22,10 @@ beforeAll(() => {
     canvas: { width: 576, height: 100 },
   };
   HTMLCanvasElement.prototype.getContext = (() => ctxStub) as never;
-  document.fonts = { ready: Promise.resolve(), load: async () => [] } as never;
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: { ready: Promise.resolve(), load: async () => [] },
+  });
 });
 
 describe('views render (smoke)', () => {
@@ -34,7 +37,7 @@ describe('views render (smoke)', () => {
     document.body.innerHTML = '<div id="install-bar"></div><nav id="tabs"></nav><main id="app"></main><div id="toast"></div>';
     // لا بيانات تجريبية في المتجر — نضيف صنفاً صريحاً للاختبار
     state.products = [
-      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: 'قهوة', barcode: '', active: true },
+      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 1600, cost: 600, category: 'قهوة', barcode: '', active: true, stock: 0 },
     ];
     state.day = '2026-11-29';
     state.invoices = [
@@ -93,11 +96,42 @@ describe('views render (smoke)', () => {
     expect(document.documentElement.dir).toBe('rtl');
   });
 
+  it('hides dismissed setup bar and keeps orders in a fixed scroll area', async () => {
+    const { state } = await import('../src/state');
+    const { render } = await import('../src/render');
+    const { dismissSetupBar, setupBar } = await import('../src/guide');
+    const { viewOrders } = await import('../src/views/orders');
+    const { viewIncoming } = await import('../src/views/incoming');
+
+    state.tab = 'sell';
+    state.setupBarDismissed = false;
+    expect(setupBar(state)).toContain('data-setup-dismiss');
+    await dismissSetupBar();
+    expect(state.setupBarDismissed).toBe(true);
+    expect(mem.get('guide:setup-dismissed')).toBe('true');
+    render(state);
+    expect(document.getElementById('app')!.innerHTML).not.toContain('data-setup-dismiss');
+    state.setupBarDismissed = false;
+
+    const order = {
+      id: 'o1', number: '873597', customerName: 'عميل', phone: '0500000000',
+      itemName: 'لاتيه', quantity: 1, items: [], deliveryType: 'pickup' as const,
+      address: '', notes: '', status: 'preparing' as const,
+      createdAt: '2026-12-09T10:00:00Z', updatedAt: '2026-12-09T10:00:00Z',
+    };
+    state.settings.integration.enabled = true;
+    state.orders = [order];
+    expect(viewOrders(state)).toContain('class="orders-scroll" id="orders-scroll"');
+    expect(viewIncoming(state)).toContain('class="orders-scroll" id="orders-scroll"');
+    state.settings.integration.enabled = false;
+    state.orders = [];
+  });
+
   it('search filters products by both names', async () => {
     const { searchProducts } = await import('../src/products');
     const list = [
-      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 100, cost: 50, category: '', barcode: '', active: true },
-      { id: 2, nameAr: 'شاي', nameEn: 'Tea', price: 100, cost: 50, category: '', barcode: '123', active: true },
+      { id: 1, nameAr: 'لاتيه', nameEn: 'Latte', price: 100, cost: 50, category: '', barcode: '', active: true, stock: 0 },
+      { id: 2, nameAr: 'شاي', nameEn: 'Tea', price: 100, cost: 50, category: '', barcode: '123', active: true, stock: 0 },
     ];
     expect(searchProducts(list, 'latt').map((p) => p.id)).toEqual([1]);
     expect(searchProducts(list, 'لاتيه').map((p) => p.id)).toEqual([1]);
