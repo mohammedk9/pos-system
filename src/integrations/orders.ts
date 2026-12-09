@@ -106,12 +106,17 @@ async function ensureSession(cfg: IntegrationConfig): Promise<SupabaseClient> {
 
 export function normalizeOrderRow(row: Record<string, unknown>, source: OrderSource = 'external'): Order {
   const rawItems = Array.isArray(row.items) ? (row.items as Array<Record<string, unknown>>) : [];
-  // أسعار Supabase بالريال (unit_price / total_amount) ← هللات داخلياً؛
-  // بنود فواتير الكاشير تُحفظ أصلاً بهللات تحت unitPriceHalalas.
+  // أسعار حسب المصدر — لا تحويل مزدوج أبداً:
+  // - داخلي (فواتير الكاشير): السعر محفوظ أصلاً بالهللات
+  //   (unitPriceHalalas، أو unitPrice القديم الذي كان يُرسل بالهللات) ← يُقرأ كما هو.
+  // - خارجي (طلبات المنيو): السعر في Supabase بالريال (unit_price) ← يُضرب في 100 مرة واحدة.
   const items: OrderItemDetail[] = rawItems.map((it) => {
-    const halalas = it.unitPriceHalalas != null
-      ? Number(it.unitPriceHalalas)
-      : Math.round((Number(it.unitPrice ?? 0) || 0) * 100);
+    const halalas =
+      source === 'internal'
+        ? Number(it.unitPriceHalalas ?? it.unitPrice ?? 0)
+        : it.unitPriceHalalas != null
+          ? Number(it.unitPriceHalalas)
+          : Math.round((Number(it.unitPrice ?? 0) || 0) * 100);
     return {
       name: String(it.name ?? ''),
       quantity: Number(it.quantity ?? 1),
@@ -326,7 +331,12 @@ export async function flush(cfg: IntegrationConfig): Promise<void> {
           p_number: op.number,
           p_business_date: op.businessDate ?? null,
           p_status: op.status ?? 'preparing',
-          p_items: op.items ?? [],
+          // يُحفظ سعر البند صراحةً بالهللات حتى لا يُعاد تحويله عند القراءة
+          p_items: (op.items ?? []).map((it) => ({
+            name: it.name,
+            quantity: it.quantity,
+            unitPriceHalalas: it.unitPrice,
+          })),
           p_total_amount: op.totalHalalas != null ? op.totalHalalas / 100 : null,
           p_pay_method: op.payMethod ?? null,
           p_cashier_name: op.cashierName ?? null,

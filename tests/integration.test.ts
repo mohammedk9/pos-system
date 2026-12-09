@@ -90,6 +90,14 @@ describe('waiting-app integration', () => {
     }, 'internal');
     expect(int.items[0].unitPrice).toBe(1200);
     expect(int.totalHalalas).toBe(2400);
+    // فاتورة الكاشير القديمة المخزنة بـ unitPrice (هللات): تُقرأ كما هي بلا ضرب ثانٍ
+    const legacy = normalizeOrderRow({
+      number: '2', status: 'preparing', invoiceNumber: 'INV-20261210-000002', totalHalalas: 3000,
+      items: [{ name: 'لاتيه', quantity: 3, unitPrice: 1000 }],
+    }, 'internal');
+    expect(legacy.items[0].unitPrice).toBe(1000); // 10.00 ر.س — لا 100,000
+    expect(legacy.items[0].quantity * legacy.items[0].unitPrice).toBe(3000);
+    expect(legacy.totalHalalas).toBe(3000);
   });
 
   it('keeps car pickup distinct from delivery when normalizing', async () => {
